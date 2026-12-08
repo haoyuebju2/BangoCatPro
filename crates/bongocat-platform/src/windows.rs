@@ -51,9 +51,10 @@ use windows::{
             },
             WindowsAndMessaging::{
                 CREATESTRUCTW, CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow,
-                DispatchMessageW, GIDC_REMOVAL, GWL_EXSTYLE, GWLP_USERDATA, GetCursorPos,
-                GetForegroundWindow, GetMessageW, GetWindowLongPtrW, HC_ACTION, HHOOK,
-                KBDLLHOOKSTRUCT, KillTimer, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMECRITICAL,
+                DispatchMessageW, GIDC_REMOVAL, GUITHREADINFO, GWL_EXSTYLE, GWLP_USERDATA,
+                GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
+                GetWindowLongPtrW, GetWindowThreadProcessId, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT,
+                KillTimer, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMECRITICAL,
                 PBT_APMRESUMESTANDBY, PBT_APMRESUMESUSPEND, PBT_APMSTANDBY, PBT_APMSUSPEND,
                 PostMessageW, PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOW, SetTimer,
                 SetWindowLongPtrW, SetWindowsHookExW, ShowWindow, TranslateMessage,
@@ -1258,7 +1259,33 @@ struct LowLevelKeyboardHook {
     instance: HINSTANCE,
     handle: Option<HHOOK>,
     last_foreground: HWND,
+    last_focus: HWND,
     pending_rehook_at: Option<Instant>,
+}
+
+fn foreground_and_focus_windows() -> (HWND, HWND) {
+    // SAFETY: `GetForegroundWindow` is a read-only Win32 query.
+    let foreground = unsafe { GetForegroundWindow() };
+    if foreground.0.is_null() {
+        return (foreground, HWND::default());
+    }
+    // SAFETY: passing `None` for the process-id out pointer only queries the
+    // owning GUI thread id of `foreground`.
+    let thread_id = unsafe { GetWindowThreadProcessId(foreground, None) };
+    if thread_id == 0 {
+        return (foreground, HWND::default());
+    }
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` is an initialized stack struct with `cbSize` set to its exact size.
+    let focus = if unsafe { GetGUIThreadInfo(thread_id, &mut info) }.is_ok() {
+        info.hwndFocus
+    } else {
+        HWND::default()
+    };
+    (foreground, focus)
 }
 
 impl LowLevelKeyboardHook {
@@ -1277,26 +1304,26 @@ impl LowLevelKeyboardHook {
             )
         }
         .ok();
-        // SAFETY: `GetForegroundWindow` reads the current foreground HWND
-        // without borrowing caller memory.
-        let last_foreground = unsafe { GetForegroundWindow() };
+        let (last_foreground, last_focus) = foreground_and_focus_windows();
         Self {
             instance,
             handle,
             last_foreground,
+            last_focus,
             pending_rehook_at: None,
         }
     }
 
     /// Re-assert the read-only hook at the front of the LIFO chain whenever the
-    /// foreground window changes, and once more after a short settle delay so
-    /// RDP clients that install their hook asynchronously on focus still run
-    /// after our read-only observer.
+    /// foreground window or its focused child control (such as an embedded
+    /// ActiveX `MsTscAx` tab inside Remote Desktop Manager) changes, and once
+    /// more after a short settle delay so RDP clients that install their hook
+    /// asynchronously on focus still run after our read-only observer.
     fn sync_foreground(&mut self) {
-        // SAFETY: `GetForegroundWindow` is a read-only Win32 query.
-        let foreground = unsafe { GetForegroundWindow() };
-        if foreground != self.last_foreground {
+        let (foreground, focus) = foreground_and_focus_windows();
+        if foreground != self.last_foreground || focus != self.last_focus {
             self.last_foreground = foreground;
+            self.last_focus = focus;
             self.reinstall();
             self.pending_rehook_at = Some(Instant::now() + FOREGROUND_REHOOK_DELAY);
         } else if self
