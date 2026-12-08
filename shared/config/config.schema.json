@@ -136,6 +136,18 @@
       ],
       "type": "object"
     },
+    "KeyDisplayStyle": {
+      "oneOf": [
+        {
+          "const": "current",
+          "type": "string"
+        },
+        {
+          "const": "history",
+          "type": "string"
+        }
+      ]
+    },
     "Language": {
       "enum": [
         "system",
@@ -457,6 +469,10 @@
         "keep_inside_screen": {
           "type": "boolean"
         },
+        "key_display_style": {
+          "$ref": "#/$defs/KeyDisplayStyle",
+          "default": "current"
+        },
         "maximum_fps": {
           "format": "uint16",
           "maximum": 240,
@@ -474,6 +490,14 @@
           "maximum": 400,
           "minimum": 25,
           "type": "integer"
+        },
+        "show_key_display": {
+          "default": false,
+          "type": "boolean"
+        },
+        "show_typing_speed": {
+          "default": false,
+          "type": "boolean"
         },
         "window_background_color": {
           "default": [

@@ -133,6 +133,33 @@ pub struct OverlayConfig {
     /// the drag has stopped. This replaces the earlier work-area constraint,
     /// which forbade the desktop chrome strip entirely.
     pub keep_inside_screen: bool,
+    /// Show a floating speech bubble beside the pet displaying live keyboard presses.
+    ///
+    /// `#[serde(default)]` preserves strict v1 compatibility for existing config files.
+    #[serde(default)]
+    pub show_key_display: bool,
+    /// Visual style for the live keystroke speech bubble (`current` or `history`).
+    ///
+    /// `#[serde(default)]` preserves strict v1 compatibility for existing config files.
+    #[serde(default)]
+    pub key_display_style: KeyDisplayStyle,
+    /// Show a compact live typing speed badge (KPS / CPM) in the bottom-right corner
+    /// of the overlay window.
+    ///
+    /// `#[serde(default)]` preserves strict v1 compatibility for existing config files.
+    #[serde(default)]
+    pub show_typing_speed: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(any(test, feature = "schema-generation"), derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum KeyDisplayStyle {
+    /// Show only the active key / shortcut chord inside a compact speech bubble.
+    #[default]
+    Current,
+    /// Show a horizontal strip of recent keycap pills inside the speech bubble.
+    History,
 }
 
 pub const fn default_window_background_color() -> [u8; 3] {

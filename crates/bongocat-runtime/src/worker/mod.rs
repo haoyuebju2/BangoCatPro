@@ -411,10 +411,11 @@ pub(crate) fn run_worker(receiver: Receiver<CommandEnvelope>, bootstrap: Runtime
                         {
                             snapshot.activity.publish(activity);
                         }
-                        if let Some(stats_event) = stats_event
+                        if let Some(mut stats_event) = stats_event
                             && (after.keyboard_activity > before.keyboard_activity
                                 || after.mouse_activity > before.mouse_activity)
                         {
+                            stats_event.modifiers = input_state.snapshot().pressed_modifiers;
                             snapshot.stats.publish(stats_event);
                         }
                         if input_reset {

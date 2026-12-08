@@ -422,6 +422,24 @@
       },
       "maximum_fps": {
         "label": "Maximum FPS"
+      },
+      "key_display": {
+        "title": "Live key bubble",
+        "enabled": {
+          "label": "Show live key presses",
+          "description": "Display pressed keyboard keys in a speech bubble beside the pet."
+        },
+        "style": {
+          "label": "Bubble style",
+          "options": {
+            "current": "Current key",
+            "history": "Recent keys"
+          }
+        },
+        "speed": {
+          "label": "Show typing speed (KPS / CPM)",
+          "description": "Display live keys per second and keys per minute in the bottom-right corner."
+        }
       }
     },
     "models": {
@@ -655,6 +673,14 @@
     "top_keys": {
       "title": "Top keys"
     },
-    "empty": "No input recorded for this period yet. Start typing or clicking to see statistics."
+    "empty": "No input recorded for this period yet. Start typing or clicking to see statistics.",
+    "speed": {
+      "current_kps": "Live speed (KPS)",
+      "current_cpm": "Live speed (CPM)",
+      "today_peak": "Today peak",
+      "lifetime_peak": "All-time peak",
+      "kps_unit": "keys / sec",
+      "cpm_unit": "keys / min"
+    }
   }
 }

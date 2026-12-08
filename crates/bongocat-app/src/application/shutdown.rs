@@ -15,6 +15,7 @@ impl Application {
         let marker_start = self.run_marker.mark_shutdown_started();
         let runtime_result = self.runtime.shutdown(RUNTIME_TIMEOUT);
         self.input_stats.shutdown();
+        self.key_display.shutdown();
         let audio_result = self
             .motion_audio
             .map(|service| service.shutdown(RUNTIME_TIMEOUT))

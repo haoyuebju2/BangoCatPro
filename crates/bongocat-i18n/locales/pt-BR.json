@@ -422,6 +422,24 @@
       },
       "maximum_fps": {
         "label": "FPS máximo"
+      },
+      "key_display": {
+        "title": "Balão de teclas ao vivo",
+        "enabled": {
+          "label": "Mostrar teclas pressionadas",
+          "description": "Exibe as teclas do teclado em um balão de fala ao lado do pet."
+        },
+        "style": {
+          "label": "Estilo do balão",
+          "options": {
+            "current": "Tecla atual",
+            "history": "Teclas recentes"
+          }
+        },
+        "speed": {
+          "label": "Mostrar velocidade de digitação (KPS / CPM)",
+          "description": "Exibe teclas por segundo e por minuto no canto inferior direito."
+        }
       }
     },
     "models": {
@@ -655,6 +673,14 @@
     "top_keys": {
       "title": "Teclas mais usadas"
     },
-    "empty": "Nenhuma entrada registrada neste período ainda."
+    "empty": "Nenhuma entrada registrada neste período ainda.",
+    "speed": {
+      "current_kps": "Velocidade atual (KPS)",
+      "current_cpm": "Velocidade atual (CPM)",
+      "today_peak": "Pico de hoje",
+      "lifetime_peak": "Recorde geral",
+      "kps_unit": "teclas / s",
+      "cpm_unit": "teclas / min"
+    }
   }
 }

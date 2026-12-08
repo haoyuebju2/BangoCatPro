@@ -13,6 +13,7 @@ use crate::app_log::{
     ApplicationLogHandle, ApplicationPanicHook, ApplicationRunMarker, CoreLogDiagnostics,
 };
 use crate::input_stats::InputStatsService;
+use crate::key_display::KeyDisplayService;
 use crate::model_identity::config_source_from_model;
 use crate::shortcut_config::active_shortcuts;
 use bongocat_audio::MotionAudioService;
@@ -23,6 +24,7 @@ use bongocat_config::{
 use bongocat_input::{CursorProducer, GamepadAxisProducer, InputProducer};
 use bongocat_model::{ModelId, ModelOrigin, PresetModelCatalog};
 use bongocat_model_store::{ModelStore, PresetCoverStore};
+use bongocat_plugin_hud::{HudConsumer, HudViewportReporter, latest_viewport_channel};
 use bongocat_render::RenderConsumer;
 use bongocat_runtime::{RuntimeClient, RuntimeOwner};
 use bongocat_update::UpdateDiagnostics;
@@ -71,6 +73,7 @@ pub struct Application {
     recorded_expression_sequence: Option<u64>,
     runtime: RuntimeOwner,
     input_stats: InputStatsService,
+    key_display: KeyDisplayService,
     motion_audio: Option<MotionAudioService>,
     render_consumer: Option<RenderConsumer>,
     application_log: ApplicationLogHandle,
@@ -85,6 +88,27 @@ pub struct Application {
 impl Application {
     pub fn runtime_client(&self) -> RuntimeClient {
         self.runtime.client()
+    }
+
+    /// Connect the built-in keystroke speech bubble HUD to the overlay window,
+    /// combining it with plugin HUD panels when a plugin service is running.
+    pub fn attach_key_display_overlay(
+        &self,
+        plugin_handles: Option<&bongocat_plugin_service::PluginOverlayHandles>,
+    ) -> (HudConsumer, HudViewportReporter) {
+        if let Some(handles) = plugin_handles {
+            let key_consumer = self
+                .key_display
+                .attach_viewport(handles.viewport_reader.clone());
+            (
+                HudConsumer::combine(handles.hud_consumer.clone(), key_consumer),
+                handles.viewport_reporter.clone(),
+            )
+        } else {
+            let (viewport_reporter, viewport_reader) = latest_viewport_channel();
+            let key_consumer = self.key_display.attach_viewport(viewport_reader);
+            (key_consumer, viewport_reporter)
+        }
     }
 
     pub fn config_revision(&self) -> Option<u64> {

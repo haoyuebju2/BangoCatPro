@@ -676,6 +676,36 @@ pub(super) fn content(
             tokens,
         ));
 
+    let speed_cards = div()
+        .w_full()
+        .flex()
+        .flex_wrap()
+        .gap_3()
+        .child(summary_card(
+            bongocat_i18n::text(locale, "stats.speed.current_kps"),
+            format_count(u64::from(stats_snapshot.current_kps)),
+            bongocat_i18n::text(locale, "stats.speed.kps_unit").to_owned(),
+            tokens,
+        ))
+        .child(summary_card(
+            bongocat_i18n::text(locale, "stats.speed.current_cpm"),
+            format_count(u64::from(stats_snapshot.current_cpm)),
+            bongocat_i18n::text(locale, "stats.speed.cpm_unit").to_owned(),
+            tokens,
+        ))
+        .child(summary_card(
+            bongocat_i18n::text(locale, "stats.speed.today_peak"),
+            format_count(u64::from(stats_snapshot.today_peak_kps)),
+            bongocat_i18n::text(locale, "stats.speed.kps_unit").to_owned(),
+            tokens,
+        ))
+        .child(summary_card(
+            bongocat_i18n::text(locale, "stats.speed.lifetime_peak"),
+            format_count(u64::from(stats_snapshot.lifetime_peak_kps)),
+            bongocat_i18n::text(locale, "stats.speed.kps_unit").to_owned(),
+            tokens,
+        ));
+
     let daily_section = render_daily_chart(
         &aggregated.daily_bars,
         selected_date.as_deref(),
@@ -712,6 +742,7 @@ pub(super) fn content(
         .gap_4()
         .child(toolbar)
         .child(summary_cards)
+        .child(speed_cards)
         .child(daily_section)
         .child(heatmap_section)
         .child(bottom_row);
@@ -1512,6 +1543,7 @@ mod tests {
                         left: 4,
                         ..Default::default()
                     },
+                    peak_kps: 4,
                 },
                 SettingsDailyInputStats {
                     date: "2026-12-07".to_owned(),
@@ -1523,6 +1555,7 @@ mod tests {
                         right: 1,
                         ..Default::default()
                     },
+                    peak_kps: 7,
                 },
             ],
             lifetime_keyboard_total: 35,
@@ -1533,6 +1566,10 @@ mod tests {
                 right: 1,
                 ..Default::default()
             },
+            current_kps: 3,
+            current_cpm: 120,
+            today_peak_kps: 7,
+            lifetime_peak_kps: 7,
         };
 
         let today = aggregate_stats(&snap, StatsRange::Today, None);
@@ -1600,6 +1637,7 @@ mod tests {
                     middle: 2,
                     ..Default::default()
                 },
+                peak_kps: 8,
             }],
             lifetime_keyboard_total: 170,
             lifetime_mouse_total: 35,
@@ -1610,6 +1648,10 @@ mod tests {
                 middle: 2,
                 ..Default::default()
             },
+            current_kps: 5,
+            current_cpm: 140,
+            today_peak_kps: 8,
+            lifetime_peak_kps: 8,
         };
 
         let (_, visual) = cx.add_window_view(move |window, cx| {

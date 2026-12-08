@@ -422,6 +422,24 @@
       },
       "maximum_fps": {
         "label": "最大影格率"
+      },
+      "key_display": {
+        "title": "即時按鍵氣泡",
+        "enabled": {
+          "label": "顯示即時按鍵",
+          "description": "在桌寵右側以對話氣泡顯示目前按下的鍵盤按鍵。"
+        },
+        "style": {
+          "label": "氣泡樣式",
+          "options": {
+            "current": "目前按鍵",
+            "history": "最近按鍵"
+          }
+        },
+        "speed": {
+          "label": "顯示輸入手速（KPS / CPM）",
+          "description": "在桌寵視窗右下角即時顯示每秒按鍵數與每分鐘按鍵數。"
+        }
       }
     },
     "models": {
@@ -655,6 +673,14 @@
     "top_keys": {
       "title": "高頻按鍵排行"
     },
-    "empty": "目前時段暫無輸入記錄，開始敲擊鍵盤或點擊滑鼠即可檢視即時統計。"
+    "empty": "目前時段暫無輸入記錄，開始敲擊鍵盤或點擊滑鼠即可檢視即時統計。",
+    "speed": {
+      "current_kps": "即時手速 (KPS)",
+      "current_cpm": "即時手速 (CPM)",
+      "today_peak": "今日最高手速",
+      "lifetime_peak": "歷史最高手速",
+      "kps_unit": "鍵 / 秒",
+      "cpm_unit": "鍵 / 分"
+    }
   }
 }

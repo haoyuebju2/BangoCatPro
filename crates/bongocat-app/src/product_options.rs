@@ -35,6 +35,12 @@ pub(crate) struct RunOptions {
     #[arg(long, value_name = "SECONDS", default_value_t = 0)]
     pub(crate) run_seconds: u64,
 
+    /// Internal guard passed to the UAC-elevated child process so it never
+    /// re-prompts for elevation.
+    #[cfg(target_os = "windows")]
+    #[arg(long, hide = true)]
+    pub(crate) no_elevate: bool,
+
     /// Paint the settings window and exit once the run guard fires.
     #[arg(long)]
     pub(crate) settings_window_smoke: bool,

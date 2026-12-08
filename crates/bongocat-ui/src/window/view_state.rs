@@ -126,6 +126,21 @@ impl SettingsView {
                 cx,
             )
         });
+        self.key_display_style_select.update(cx, |select, cx| {
+            select.set_items(
+                SearchableVec::new(key_display_style_options(snapshot.resolved_language)),
+                window,
+                cx,
+            );
+            select.set_selected_value(
+                &key_display_style_display_name(
+                    snapshot.overlay.key_display_style,
+                    snapshot.resolved_language,
+                ),
+                window,
+                cx,
+            )
+        });
         for (state, select) in [
             (
                 GamepadConnectionState::Connected,
@@ -228,6 +243,14 @@ impl SettingsView {
                 cx,
             )
         });
+        let key_display_style_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(key_display_style_options(seed.language)),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
         // Both gamepad auto switch dropdowns open on their "last used" choice,
         // which is the configured default: the first frame already shows the
         // state a fresh configuration is in.
@@ -284,6 +307,24 @@ impl SettingsView {
                     && let Some(theme) = theme_from_display_name(name, display_language)
                 {
                     view.set_appearance_theme(theme, cx);
+                }
+            },
+        )
+        .detach();
+        cx.subscribe(
+            &key_display_style_select,
+            |view, _, event: &SelectEvent<SearchableVec<&'static str>>, cx| {
+                if view.syncing_component_inputs {
+                    return;
+                }
+                let display_language = view.display_language();
+                if let SelectEvent::Confirm(Some(name)) = event
+                    && let Some(style) = key_display_style_from_display_name(name, display_language)
+                    && let Some(snapshot) = view.snapshot.as_ref()
+                {
+                    let mut settings = snapshot.overlay;
+                    settings.key_display_style = style;
+                    view.set_overlay_settings(settings, cx);
                 }
             },
         )
@@ -411,6 +452,7 @@ impl SettingsView {
             theme_select,
             logging_level_select,
             random_behavior_mode_select,
+            key_display_style_select,
             gamepad_connected_model_select,
             gamepad_disconnected_model_select,
             request_quit,

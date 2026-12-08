@@ -306,6 +306,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Err(error) => return Err(Box::new(error)),
     };
+    #[cfg(target_os = "windows")]
+    let mut elevation_declined = false;
+    #[cfg(target_os = "windows")]
+    if !run_options.no_elevate
+        && !run_options.automated_verification()
+        && run_options.run_seconds == 0
+        && !bongocat_platform::startup_permission_available()
+    {
+        if bongocat_platform::try_relaunch_elevated(&["--no-elevate"]) {
+            return Ok(());
+        }
+        elevation_declined = true;
+    }
     // The native surfaces that can only follow the *system* theme — the ComCtl32 alerts,
     // the Win32 menus and the shell file dialog — render dark only if the process asks
     // for it before the first window exists, so this is the earliest point that can ask.
@@ -418,7 +431,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // product windows exist, inside the GPUI run loop. The status is not persisted or
     // logged, exactly as before.
     let permission_language = application.effective_language();
-    let permission_check_enabled = !run_options.automated_verification();
+    let mut permission_check_enabled = !run_options.automated_verification();
+    #[cfg(target_os = "windows")]
+    if elevation_declined {
+        permission_check_enabled = false;
+    }
 
     let overlay_options = OverlaySessionOptions {
         window_mode: application.config().overlay.window_mode,
@@ -541,6 +558,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Err(error) = bongocat_platform::apply_process_theme(initial_native_theme) {
             record_failure(&run_failures, format!("apply startup native theme: {error}"));
         }
+        let (hud_consumer, hud_viewport_reporter) =
+            application.attach_key_display_overlay(plugin_overlay_handles.as_ref());
         let overlay = match ProductOverlaySession::start_with_interaction_sinks(
             runtime_client,
             input_producer,
@@ -551,15 +570,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             OverlayInteractionSinks {
                 context_menu_sender: Some(context_menu_sender),
                 resize_sender: Some(resize_sender),
-                hud_consumer: plugin_overlay_handles
-                    .as_ref()
-                    .map(|handles| handles.hud_consumer.clone()),
+                hud_consumer: Some(hud_consumer),
                 hud_interaction_sender: plugin_overlay_handles
                     .as_ref()
                     .map(|handles| handles.interaction_sender.clone()),
-                hud_viewport_reporter: plugin_overlay_handles
-                    .as_ref()
-                    .map(|handles| handles.viewport_reporter.clone()),
+                hud_viewport_reporter: Some(hud_viewport_reporter),
             },
         ) {
             Ok(overlay) => overlay,

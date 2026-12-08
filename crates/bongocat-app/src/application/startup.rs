@@ -319,6 +319,12 @@ impl Application {
             configured_model.and_then(|selected| ModelId::parse(&selected.id).ok());
         let input_stats =
             InputStatsService::start(input_stats_path, runtime.client().subscribe_stats());
+        let key_display = crate::key_display::KeyDisplayService::start(
+            config.overlay.show_key_display,
+            config.overlay.key_display_style,
+            config.overlay.show_typing_speed,
+            runtime.client().subscribe_stats(),
+        );
         let mut application = Self {
             config_store,
             window_state_store,
@@ -339,6 +345,7 @@ impl Application {
             recorded_expression_sequence: None,
             runtime,
             input_stats,
+            key_display,
             motion_audio,
             render_consumer,
             application_log,

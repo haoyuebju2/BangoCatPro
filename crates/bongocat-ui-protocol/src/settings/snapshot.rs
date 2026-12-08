@@ -213,6 +213,17 @@ impl Default for SettingsGamepadAxisSettings {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SettingsKeyDisplayStyle {
+    #[default]
+    Current,
+    History,
+}
+
+impl SettingsKeyDisplayStyle {
+    pub const ALL: [Self; 2] = [Self::Current, Self::History];
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SettingsOverlay {
     pub window_mode: bool,
@@ -245,6 +256,12 @@ pub struct SettingsOverlay {
     /// taskbar, Dock or menu bar, and a window dragged off the desktop returns
     /// after the drag ends rather than being pulled back mid-drag.
     pub keep_inside_screen: bool,
+    /// Show a speech bubble beside the pet displaying live key presses.
+    pub show_key_display: bool,
+    /// Visual style of the live key press speech bubble.
+    pub key_display_style: SettingsKeyDisplayStyle,
+    /// Show a live typing speed badge (KPS / CPM) in the overlay corner.
+    pub show_typing_speed: bool,
 }
 
 impl Default for SettingsOverlay {
@@ -263,6 +280,9 @@ impl Default for SettingsOverlay {
             hide_on_idle: false,
             hide_on_idle_delay_seconds: 10,
             keep_inside_screen: true,
+            show_key_display: false,
+            key_display_style: SettingsKeyDisplayStyle::Current,
+            show_typing_speed: false,
         }
     }
 }

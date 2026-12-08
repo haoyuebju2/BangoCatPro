@@ -25,6 +25,7 @@ mod config_projection;
 mod diagnostics_export;
 mod import_progress;
 mod input_stats;
+mod key_display;
 mod model_identity;
 mod model_input;
 mod model_listing;

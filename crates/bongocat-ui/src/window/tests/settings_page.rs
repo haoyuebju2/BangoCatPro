@@ -485,6 +485,9 @@ fn overlay_stepper_values_are_bounded_and_preserve_other_settings() {
         hide_on_idle: true,
         hide_on_idle_delay_seconds: 45,
         keep_inside_screen: false,
+        show_key_display: true,
+        key_display_style: SettingsKeyDisplayStyle::History,
+        show_typing_speed: true,
     };
     assert_eq!(stepped_overlay_scale(settings, -25).scale_percent, 75);
     assert_eq!(stepped_overlay_scale(settings, 25).scale_percent, 125);

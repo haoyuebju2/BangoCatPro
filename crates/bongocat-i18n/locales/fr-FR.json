@@ -422,6 +422,24 @@
       },
       "maximum_fps": {
         "label": "FPS maximum"
+      },
+      "key_display": {
+        "title": "Bulle de touches en direct",
+        "enabled": {
+          "label": "Afficher les touches pressées",
+          "description": "Affiche les touches du clavier dans une bulle de dialogue à côté du compagnon."
+        },
+        "style": {
+          "label": "Style de bulle",
+          "options": {
+            "current": "Touche actuelle",
+            "history": "Touches récentes"
+          }
+        },
+        "speed": {
+          "label": "Afficher la vitesse de frappe (KPS / CPM)",
+          "description": "Affiche les touches par seconde et par minute en bas à droite."
+        }
       }
     },
     "models": {
@@ -655,6 +673,14 @@
     "top_keys": {
       "title": "Touches les plus utilisées"
     },
-    "empty": "Aucune saisie enregistrée pour cette période pour le moment."
+    "empty": "Aucune saisie enregistrée pour cette période pour le moment.",
+    "speed": {
+      "current_kps": "Vitesse actuelle (KPS)",
+      "current_cpm": "Vitesse actuelle (CPM)",
+      "today_peak": "Pic du jour",
+      "lifetime_peak": "Record global",
+      "kps_unit": "touches / s",
+      "cpm_unit": "touches / min"
+    }
   }
 }

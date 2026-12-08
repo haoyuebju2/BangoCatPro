@@ -422,6 +422,24 @@
       },
       "maximum_fps": {
         "label": "FPS tối đa"
+      },
+      "key_display": {
+        "title": "Bong bóng phím trực tiếp",
+        "enabled": {
+          "label": "Hiển thị phím đang nhấn",
+          "description": "Hiển thị phím bàn phím vừa nhấn trong bong bóng thoại bên phải thú cưng."
+        },
+        "style": {
+          "label": "Kiểu bong bóng",
+          "options": {
+            "current": "Phím hiện tại",
+            "history": "Các phím gần đây"
+          }
+        },
+        "speed": {
+          "label": "Hiển thị tốc độ gõ (KPS / CPM)",
+          "description": "Hiển thị số phím mỗi giây và mỗi phút ở góc dưới bên phải."
+        }
       }
     },
     "models": {
@@ -655,6 +673,14 @@
     "top_keys": {
       "title": "Phím bấm nhiều nhất"
     },
-    "empty": "Chưa có dữ liệu nhập liệu nào trong khoảng thời gian này."
+    "empty": "Chưa có dữ liệu nhập liệu nào trong khoảng thời gian này.",
+    "speed": {
+      "current_kps": "Tốc độ hiện tại (KPS)",
+      "current_cpm": "Tốc độ hiện tại (CPM)",
+      "today_peak": "Đỉnh hôm nay",
+      "lifetime_peak": "Đỉnh mọi thời đại",
+      "kps_unit": "phím / giây",
+      "cpm_unit": "phím / phút"
+    }
   }
 }

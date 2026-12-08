@@ -27,14 +27,16 @@ use bongocat_plugin_sdk::PluginView;
 use fontdue::{Font, FontSettings};
 
 mod font;
+mod key_bubble;
 mod layer;
 mod layout;
 mod paint;
 
 pub use font::load_platform_font;
+pub use key_bubble::{KeyBubbleRenderer, KeyBubbleStyle};
 pub use layer::{
     HudCompositor, HudConsumer, HudInteraction, HudLayer, HudProducer, HudTarget, HudViewport,
-    HudViewportReader, HudViewportReporter, PluginHudFrame, latest_hud_channel,
+    HudViewportReader, HudViewportReporter, PluginHudFrame, combine_hud_layers, latest_hud_channel,
     latest_viewport_channel,
 };
 pub use layout::{collect_interactive, layout_view, measure_view};

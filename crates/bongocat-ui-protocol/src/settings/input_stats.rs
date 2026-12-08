@@ -45,6 +45,8 @@ pub struct SettingsDailyInputStats {
     /// Press counts keyed by USB HID Keyboard/Keypad usage ID (and Apple globe `0xff03`).
     pub keys: BTreeMap<u16, u64>,
     pub mouse_buttons: SettingsMouseButtonCounts,
+    /// Highest 1-second keyboard press rate (KPS) observed on this date.
+    pub peak_kps: u32,
 }
 
 impl SettingsDailyInputStats {
@@ -64,4 +66,12 @@ pub struct SettingsInputStatsSnapshot {
     pub lifetime_mouse_total: u64,
     pub lifetime_keys: BTreeMap<u16, u64>,
     pub lifetime_mouse_buttons: SettingsMouseButtonCounts,
+    /// Keyboard presses recorded in the trailing 1-second window.
+    pub current_kps: u32,
+    /// Keyboard presses recorded in the trailing 60-second window.
+    pub current_cpm: u32,
+    /// Highest 1-second KPS observed today.
+    pub today_peak_kps: u32,
+    /// Highest 1-second KPS observed across all recorded days.
+    pub lifetime_peak_kps: u32,
 }

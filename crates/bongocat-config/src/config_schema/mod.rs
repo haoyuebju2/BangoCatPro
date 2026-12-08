@@ -38,7 +38,7 @@ pub use model::{
     RandomBehaviorConfig, RandomBehaviorMode,
 };
 pub use overlay::{
-    DEFAULT_HIDE_ON_IDLE_DELAY_SECONDS, MAXIMUM_HIDE_ON_IDLE_DELAY_SECONDS,
+    DEFAULT_HIDE_ON_IDLE_DELAY_SECONDS, KeyDisplayStyle, MAXIMUM_HIDE_ON_IDLE_DELAY_SECONDS,
     MAXIMUM_HIDE_ON_POINTER_HOVER_DELAY_SECONDS, OverlayConfig,
 };
 pub use system::SystemConfig;
@@ -86,6 +86,9 @@ impl Default for NativeConfig {
                 hide_on_idle: false,
                 hide_on_idle_delay_seconds: DEFAULT_HIDE_ON_IDLE_DELAY_SECONDS,
                 keep_inside_screen: true,
+                show_key_display: false,
+                key_display_style: KeyDisplayStyle::Current,
+                show_typing_speed: false,
             },
             input: InputConfig {
                 gamepad: GamepadInputConfig {

@@ -13,7 +13,7 @@ use bongocat_ui_protocol::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -28,6 +28,8 @@ pub const INPUT_STATS_FILE_NAME: &str = "input-stats.json";
 const INPUT_STATS_SCHEMA_VERSION: u32 = 1;
 const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
 const IDLE_PARK_INTERVAL: Duration = Duration::from_secs(60);
+const KPS_WINDOW: Duration = Duration::from_secs(1);
+const CPM_WINDOW: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 struct PersistedMouseButtons {
@@ -68,6 +70,8 @@ struct PersistedDailyStats {
     keys: BTreeMap<u16, u64>,
     #[serde(default)]
     mouse_buttons: PersistedMouseButtons,
+    #[serde(default)]
+    peak_kps: u32,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -88,6 +92,7 @@ impl Default for PersistedInputStats {
 
 struct SharedState {
     document: PersistedInputStats,
+    recent_key_times: VecDeque<Instant>,
     dirty: bool,
     last_flush: Instant,
 }
@@ -96,15 +101,25 @@ impl SharedState {
     fn new(document: PersistedInputStats) -> Self {
         Self {
             document,
+            recent_key_times: VecDeque::new(),
             dirty: false,
             last_flush: Instant::now(),
         }
     }
 
     fn apply_events(&mut self, events: &[StatsEvent], date: &str) {
+        self.apply_events_at(events, date, Instant::now());
+    }
+
+    fn apply_events_at(&mut self, events: &[StatsEvent], date: &str, now: Instant) {
         if events.is_empty() {
             return;
         }
+        let latest_at = events
+            .iter()
+            .map(|event| event.at.value())
+            .max()
+            .unwrap_or(0);
         let day = self.document.days.entry(date.to_owned()).or_default();
         for event in events {
             match event.control {
@@ -112,6 +127,16 @@ impl SharedState {
                     day.keyboard_total = day.keyboard_total.saturating_add(1);
                     let entry = day.keys.entry(usage).or_insert(0);
                     *entry = entry.saturating_add(1);
+
+                    let delta_ms = latest_at.saturating_sub(event.at.value());
+                    let event_instant = now
+                        .checked_sub(Duration::from_millis(delta_ms))
+                        .unwrap_or(now);
+                    self.recent_key_times.push_back(event_instant);
+                    prune_old_key_times(&mut self.recent_key_times, now);
+                    let kps_now =
+                        count_within_window(&self.recent_key_times, event_instant, KPS_WINDOW);
+                    day.peak_kps = day.peak_kps.max(kps_now);
                 }
                 StatsControl::Mouse(button) => {
                     day.mouse_total = day.mouse_total.saturating_add(1);
@@ -130,18 +155,28 @@ impl SharedState {
         self.dirty = true;
     }
 
-    fn snapshot(&self, today: String) -> SettingsInputStatsSnapshot {
+    fn snapshot(&mut self, today: String) -> SettingsInputStatsSnapshot {
+        self.snapshot_at(today, Instant::now())
+    }
+
+    fn snapshot_at(&mut self, today: String, now: Instant) -> SettingsInputStatsSnapshot {
+        prune_old_key_times(&mut self.recent_key_times, now);
+        let current_kps = count_within_window(&self.recent_key_times, now, KPS_WINDOW);
+        let current_cpm = self.recent_key_times.len() as u32;
+
         let mut days = Vec::with_capacity(self.document.days.len());
         let mut lifetime_keyboard_total = 0_u64;
         let mut lifetime_mouse_total = 0_u64;
         let mut lifetime_keys = BTreeMap::<u16, u64>::new();
         let mut lifetime_mouse_buttons = SettingsMouseButtonCounts::default();
+        let mut lifetime_peak_kps = 0_u32;
 
         for (date, bucket) in &self.document.days {
             let mouse_buttons = SettingsMouseButtonCounts::from(bucket.mouse_buttons);
             lifetime_keyboard_total = lifetime_keyboard_total.saturating_add(bucket.keyboard_total);
             lifetime_mouse_total = lifetime_mouse_total.saturating_add(bucket.mouse_total);
             lifetime_mouse_buttons.add_assign(mouse_buttons);
+            lifetime_peak_kps = lifetime_peak_kps.max(bucket.peak_kps);
             for (&usage, &count) in &bucket.keys {
                 let total = lifetime_keys.entry(usage).or_insert(0);
                 *total = total.saturating_add(count);
@@ -152,8 +187,17 @@ impl SharedState {
                 mouse_total: bucket.mouse_total,
                 keys: bucket.keys.clone(),
                 mouse_buttons,
+                peak_kps: bucket.peak_kps,
             });
         }
+
+        let today_peak_kps = self
+            .document
+            .days
+            .get(&today)
+            .map_or(0, |bucket| bucket.peak_kps)
+            .max(current_kps);
+        lifetime_peak_kps = lifetime_peak_kps.max(today_peak_kps);
 
         SettingsInputStatsSnapshot {
             today,
@@ -162,8 +206,30 @@ impl SharedState {
             lifetime_mouse_total,
             lifetime_keys,
             lifetime_mouse_buttons,
+            current_kps,
+            current_cpm,
+            today_peak_kps,
+            lifetime_peak_kps,
         }
     }
+}
+
+fn prune_old_key_times(recent: &mut VecDeque<Instant>, now: Instant) {
+    while let Some(&front) = recent.front() {
+        if now.saturating_duration_since(front) >= CPM_WINDOW {
+            recent.pop_front();
+        } else {
+            break;
+        }
+    }
+}
+
+fn count_within_window(recent: &VecDeque<Instant>, anchor: Instant, window: Duration) -> u32 {
+    recent
+        .iter()
+        .rev()
+        .filter(|&&ts| ts <= anchor && anchor.saturating_duration_since(ts) < window)
+        .count() as u32
 }
 
 pub(crate) struct InputStatsService {
@@ -226,6 +292,7 @@ impl InputStatsService {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.document = PersistedInputStats::default();
+            guard.recent_key_times.clear();
             guard.dirty = false;
             guard.last_flush = Instant::now();
             guard.document.clone()
@@ -356,14 +423,17 @@ mod tests {
             &[
                 StatsEvent {
                     control: StatsControl::Key(0x04),
+                    modifiers: bongocat_input::PressedModifiers::NONE,
                     at: MonotonicMillis::new(1),
                 },
                 StatsEvent {
                     control: StatsControl::Key(0x04),
+                    modifiers: bongocat_input::PressedModifiers::NONE,
                     at: MonotonicMillis::new(2),
                 },
                 StatsEvent {
                     control: StatsControl::Mouse(MouseButton::Left),
+                    modifiers: bongocat_input::PressedModifiers::NONE,
                     at: MonotonicMillis::new(3),
                 },
             ],
@@ -373,10 +443,12 @@ mod tests {
             &[
                 StatsEvent {
                     control: StatsControl::Key(0x2c),
+                    modifiers: bongocat_input::PressedModifiers::NONE,
                     at: MonotonicMillis::new(4),
                 },
                 StatsEvent {
                     control: StatsControl::Mouse(MouseButton::Right),
+                    modifiers: bongocat_input::PressedModifiers::NONE,
                     at: MonotonicMillis::new(5),
                 },
             ],
@@ -452,5 +524,47 @@ mod tests {
         assert_eq!(day.mouse_total, 1);
         assert_eq!(day.keys.get(&0x04), Some(&1));
         assert_eq!(day.mouse_buttons.left, 1);
+    }
+
+    #[test]
+    fn typing_speed_tracks_kps_cpm_and_peaks_across_windows() {
+        let mut state = SharedState::new(PersistedInputStats::default());
+        let t0 = Instant::now();
+        let burst = [
+            StatsEvent {
+                control: StatsControl::Key(0x04),
+                modifiers: bongocat_input::PressedModifiers::NONE,
+                at: MonotonicMillis::new(100),
+            },
+            StatsEvent {
+                control: StatsControl::Key(0x05),
+                modifiers: bongocat_input::PressedModifiers::NONE,
+                at: MonotonicMillis::new(200),
+            },
+            StatsEvent {
+                control: StatsControl::Key(0x06),
+                modifiers: bongocat_input::PressedModifiers::NONE,
+                at: MonotonicMillis::new(300),
+            },
+        ];
+        state.apply_events_at(&burst, "2026-12-08", t0 + Duration::from_millis(300));
+        let snap_now = state.snapshot_at("2026-12-08".to_owned(), t0 + Duration::from_millis(350));
+        assert_eq!(snap_now.current_kps, 3);
+        assert_eq!(snap_now.current_cpm, 3);
+        assert_eq!(snap_now.today_peak_kps, 3);
+        assert_eq!(snap_now.lifetime_peak_kps, 3);
+
+        // After 2 seconds, KPS decays to 0 while CPM and peak remain 3.
+        let snap_2s = state.snapshot_at("2026-12-08".to_owned(), t0 + Duration::from_secs(2));
+        assert_eq!(snap_2s.current_kps, 0);
+        assert_eq!(snap_2s.current_cpm, 3);
+        assert_eq!(snap_2s.today_peak_kps, 3);
+
+        // After 61 seconds, CPM also decays to 0 while peak persists.
+        let snap_61s = state.snapshot_at("2026-12-08".to_owned(), t0 + Duration::from_secs(61));
+        assert_eq!(snap_61s.current_kps, 0);
+        assert_eq!(snap_61s.current_cpm, 0);
+        assert_eq!(snap_61s.today_peak_kps, 3);
+        assert_eq!(snap_61s.lifetime_peak_kps, 3);
     }
 }

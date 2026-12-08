@@ -334,10 +334,23 @@ pub(super) fn run_service(
                     hide_on_idle_delay_seconds: settings.hide_on_idle_delay_seconds,
                     keep_inside_screen: settings.keep_inside_screen,
                 };
+                let key_display_style = match settings.key_display_style {
+                    bongocat_ui_protocol::SettingsKeyDisplayStyle::Current => {
+                        bongocat_config::KeyDisplayStyle::Current
+                    }
+                    bongocat_ui_protocol::SettingsKeyDisplayStyle::History => {
+                        bongocat_config::KeyDisplayStyle::History
+                    }
+                };
                 let result = check_revision(&application, expected_config_revision)
                     .and_then(|()| {
                         application
-                            .set_overlay_settings(runtime_settings)
+                            .set_overlay_settings_with_key_display(
+                                runtime_settings,
+                                settings.show_key_display,
+                                key_display_style,
+                                settings.show_typing_speed,
+                            )
                             .map(|_| ())
                             .map_err(map_application_error)
                     })

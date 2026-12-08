@@ -10,6 +10,8 @@ fn run_options_default_to_an_unbounded_product_lifetime() {
         RunOptions {
             run_seconds: 0,
             #[cfg(target_os = "windows")]
+            no_elevate: false,
+            #[cfg(target_os = "windows")]
             single_instance_ready_file: None,
             #[cfg(target_os = "windows")]
             single_instance_result_file: None,
@@ -126,7 +128,7 @@ fn only_the_bounded_run_duration_keeps_a_start_interactive() {
     let declared: BTreeSet<String> = <RunOptions as clap::CommandFactory>::command()
         .get_arguments()
         .filter_map(|argument| argument.get_long())
-        .filter(|flag| *flag != "run-seconds")
+        .filter(|flag| !matches!(*flag, "run-seconds" | "no-elevate"))
         .map(str::to_owned)
         .collect();
     assert_eq!(

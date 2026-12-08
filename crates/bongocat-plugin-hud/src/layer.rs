@@ -373,19 +373,23 @@ impl LayerCanvas {
 
     /// Blend one panel bitmap into the layer at `(x, y)`, clipped to the layer.
     fn blit(&mut self, x: u32, y: u32, bitmap: &HudBitmap) {
-        for row in 0..bitmap.height {
+        self.blit_raw(x, y, bitmap.width, bitmap.height, &bitmap.pixels);
+    }
+
+    fn blit_raw(&mut self, x: u32, y: u32, src_width: u32, src_height: u32, src_pixels: &[u8]) {
+        for row in 0..src_height {
             let target_y = y + row;
             if target_y >= self.height {
                 break;
             }
-            for column in 0..bitmap.width {
+            for column in 0..src_width {
                 let target_x = x + column;
                 if target_x >= self.width {
                     break;
                 }
-                let source = (row as usize * bitmap.width as usize + column as usize) * 4;
+                let source = (row as usize * src_width as usize + column as usize) * 4;
                 let destination = (target_y as usize * self.width as usize + target_x as usize) * 4;
-                let source_alpha = f32::from(bitmap.pixels[source + 3]) / 255.0;
+                let source_alpha = f32::from(src_pixels[source + 3]) / 255.0;
                 if source_alpha <= 0.0 {
                     continue;
                 }
@@ -393,7 +397,7 @@ impl LayerCanvas {
                 // `dst = src + dst * (1 - src.a)` per channel.
                 let inverse = 1.0 - source_alpha;
                 for channel in 0..4 {
-                    let value = f32::from(bitmap.pixels[source + channel])
+                    let value = f32::from(src_pixels[source + channel])
                         + f32::from(self.pixels[destination + channel]) * inverse;
                     self.pixels[destination + channel] = value.round().clamp(0.0, 255.0) as u8;
                 }
@@ -410,7 +414,13 @@ pub struct HudProducer {
 /// The consumer end of the latest-wins panel-layer channel.
 #[derive(Clone)]
 pub struct HudConsumer {
-    slot: Arc<Mutex<HudSlot>>,
+    inner: HudConsumerKind,
+}
+
+#[derive(Clone)]
+enum HudConsumerKind {
+    Single(Arc<Mutex<HudSlot>>),
+    Combined(Arc<Mutex<CombinedHudSlot>>),
 }
 
 #[derive(Default)]
@@ -418,6 +428,13 @@ struct HudSlot {
     pending: Option<HudLayer>,
     published: u64,
     consumed: u64,
+}
+
+struct CombinedHudSlot {
+    primary: HudConsumer,
+    secondary: HudConsumer,
+    primary_layer: Option<HudLayer>,
+    secondary_layer: Option<HudLayer>,
 }
 
 impl HudProducer {
@@ -434,17 +451,102 @@ impl HudProducer {
 }
 
 impl HudConsumer {
+    /// Combine two HUD consumers into one, compositing both layers whenever
+    /// either source publishes an update.
+    pub fn combine(primary: HudConsumer, secondary: HudConsumer) -> Self {
+        Self {
+            inner: HudConsumerKind::Combined(Arc::new(Mutex::new(CombinedHudSlot {
+                primary,
+                secondary,
+                primary_layer: None,
+                secondary_layer: None,
+            }))),
+        }
+    }
+
     /// Take the newest layer, if one has arrived since the last call.
     pub fn take_latest(&self) -> Option<HudLayer> {
-        let mut slot = self
-            .slot
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let layer = slot.pending.take();
-        if layer.is_some() {
-            slot.consumed = slot.consumed.saturating_add(1);
+        match &self.inner {
+            HudConsumerKind::Single(slot) => {
+                let mut slot = slot
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let layer = slot.pending.take();
+                if layer.is_some() {
+                    slot.consumed = slot.consumed.saturating_add(1);
+                }
+                layer
+            }
+            HudConsumerKind::Combined(combined) => {
+                let mut combined = combined
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut changed = false;
+                if let Some(layer) = combined.primary.take_latest() {
+                    combined.primary_layer = if layer.is_empty() { None } else { Some(layer) };
+                    changed = true;
+                }
+                if let Some(layer) = combined.secondary.take_latest() {
+                    combined.secondary_layer = if layer.is_empty() { None } else { Some(layer) };
+                    changed = true;
+                }
+                if !changed {
+                    return None;
+                }
+                Some(combine_hud_layers(
+                    combined.primary_layer.as_ref(),
+                    combined.secondary_layer.as_ref(),
+                ))
+            }
         }
-        layer
+    }
+}
+
+/// Composite two already-rasterized HUD layers (secondary drawn over primary).
+pub fn combine_hud_layers(primary: Option<&HudLayer>, secondary: Option<&HudLayer>) -> HudLayer {
+    match (
+        primary.filter(|layer| !layer.is_empty()),
+        secondary.filter(|layer| !layer.is_empty()),
+    ) {
+        (None, None) => HudLayer::empty(),
+        (Some(layer), None) | (None, Some(layer)) => layer.clone(),
+        (Some(bottom), Some(top)) => {
+            if bottom.window_width != top.window_width || bottom.window_height != top.window_height
+            {
+                return top.clone();
+            }
+            let min_x = bottom.origin_x.min(top.origin_x).floor().max(0.0);
+            let min_y = bottom.origin_y.min(top.origin_y).floor().max(0.0);
+            let max_x = (bottom.origin_x + bottom.width as f32)
+                .max(top.origin_x + top.width as f32)
+                .min(bottom.window_width as f32);
+            let max_y = (bottom.origin_y + bottom.height as f32)
+                .max(top.origin_y + top.height as f32)
+                .min(bottom.window_height as f32);
+            let width = (max_x - min_x).ceil().max(0.0) as u32;
+            let height = (max_y - min_y).ceil().max(0.0) as u32;
+            if width == 0 || height == 0 {
+                return HudLayer::empty();
+            }
+            let mut canvas = LayerCanvas::new(width, height);
+            for layer in [bottom, top] {
+                let offset_x = (layer.origin_x - min_x).round().max(0.0) as u32;
+                let offset_y = (layer.origin_y - min_y).round().max(0.0) as u32;
+                canvas.blit_raw(offset_x, offset_y, layer.width, layer.height, &layer.pixels);
+            }
+            let mut targets = bottom.targets.clone();
+            targets.extend(top.targets.iter().cloned());
+            HudLayer {
+                width,
+                height,
+                pixels: canvas.into_pixels(),
+                origin_x: min_x,
+                origin_y: min_y,
+                window_width: bottom.window_width,
+                window_height: bottom.window_height,
+                targets,
+            }
+        }
     }
 }
 
@@ -455,7 +557,9 @@ pub fn latest_hud_channel() -> (HudProducer, HudConsumer) {
         HudProducer {
             slot: Arc::clone(&slot),
         },
-        HudConsumer { slot },
+        HudConsumer {
+            inner: HudConsumerKind::Single(slot),
+        },
     )
 }
 

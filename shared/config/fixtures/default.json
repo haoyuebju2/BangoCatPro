@@ -22,6 +22,9 @@
     "hide_on_idle": false,
     "hide_on_idle_delay_seconds": 10,
     "keep_inside_screen": true,
+    "show_key_display": false,
+    "key_display_style": "current",
+    "show_typing_speed": false,
     "maximum_fps": 60
   },
   "input": {

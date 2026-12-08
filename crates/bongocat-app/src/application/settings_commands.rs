@@ -12,7 +12,9 @@ use crate::config_projection::{
 };
 use crate::shortcut_config::{active_shortcuts, shortcut_config_from_settings};
 use crate::{ApplicationError, RUNTIME_TIMEOUT};
-use bongocat_config::{Language, ModelBehaviorName, ModelIdentity, Theme as ConfigTheme};
+use bongocat_config::{
+    KeyDisplayStyle, Language, ModelBehaviorName, ModelIdentity, Theme as ConfigTheme,
+};
 use bongocat_input::GamepadAxisSettings;
 use bongocat_runtime::{
     CursorSettings, ModelSettings, OverlaySettings, RandomBehaviorSettings, RuntimeCommand,
@@ -162,6 +164,21 @@ impl Application {
         &mut self,
         settings: OverlaySettings,
     ) -> Result<RuntimeSnapshot, ApplicationError> {
+        self.set_overlay_settings_with_key_display(
+            settings,
+            self.config.overlay.show_key_display,
+            self.config.overlay.key_display_style,
+            self.config.overlay.show_typing_speed,
+        )
+    }
+
+    pub fn set_overlay_settings_with_key_display(
+        &mut self,
+        settings: OverlaySettings,
+        show_key_display: bool,
+        key_display_style: KeyDisplayStyle,
+        show_typing_speed: bool,
+    ) -> Result<RuntimeSnapshot, ApplicationError> {
         if !settings.is_valid() {
             return Err(ApplicationError::RuntimeCommandFailed(
                 RuntimeCommandFailure {
@@ -185,6 +202,9 @@ impl Application {
         next_config.overlay.hide_on_idle = settings.hide_on_idle;
         next_config.overlay.hide_on_idle_delay_seconds = settings.hide_on_idle_delay_seconds;
         next_config.overlay.keep_inside_screen = settings.keep_inside_screen;
+        next_config.overlay.show_key_display = show_key_display;
+        next_config.overlay.key_display_style = key_display_style;
+        next_config.overlay.show_typing_speed = show_typing_speed;
         let next_revision = self
             .config_store
             .commit_if_revision(&next_config, self.ready_config_revision()?)?;
@@ -201,6 +221,8 @@ impl Application {
         {
             return Err(ApplicationError::RuntimeCommandFailed(failure));
         }
+        self.key_display
+            .set_config(show_key_display, key_display_style, show_typing_speed);
         self.config = next_config;
         self.config_revision = Some(next_revision);
         Ok(snapshot)

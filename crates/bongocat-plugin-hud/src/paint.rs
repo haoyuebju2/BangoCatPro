@@ -298,7 +298,7 @@ fn icon_slot_rect(row: HudRect, width: f32, height: f32) -> HudRect {
     HudRect::new(row.x, row.y + (row.height - height) / 2.0, width, height)
 }
 
-fn centered_text_y(font: &HudFont, text: &str, size: f32, row: HudRect) -> f32 {
+pub(crate) fn centered_text_y(font: &HudFont, text: &str, size: f32, row: HudRect) -> f32 {
     let ascent = font.line_metrics(size).ascent;
     let mut ink_top = f32::INFINITY;
     let mut ink_bottom = f32::NEG_INFINITY;
@@ -317,7 +317,7 @@ fn centered_text_y(font: &HudFont, text: &str, size: f32, row: HudRect) -> f32 {
 }
 
 /// A premultiplied RGBA8 surface the panel is painted into.
-struct Canvas {
+pub(crate) struct Canvas {
     width: u32,
     height: u32,
     pixels: Vec<u8>,
@@ -405,7 +405,7 @@ impl Canvas {
         premultiplied
     }
 
-    fn new(width: u32, height: u32) -> Self {
+    pub(crate) fn new(width: u32, height: u32) -> Self {
         Self {
             width,
             height,
@@ -413,11 +413,11 @@ impl Canvas {
         }
     }
 
-    fn into_pixels(self) -> Vec<u8> {
+    pub(crate) fn into_pixels(self) -> Vec<u8> {
         self.pixels
     }
 
-    fn blend(&mut self, x: i64, y: i64, color: [f32; 4]) {
+    pub(crate) fn blend(&mut self, x: i64, y: i64, color: [f32; 4]) {
         if x < 0 || y < 0 || x >= self.width as i64 || y >= self.height as i64 {
             return;
         }
@@ -439,7 +439,7 @@ impl Canvas {
             ((alpha + destination_alpha * inverse).clamp(0.0, 1.0) * 255.0).round() as u8;
     }
 
-    fn fill_rounded_rect(&mut self, rect: HudRect, radius: f32, color: [f32; 4]) {
+    pub(crate) fn fill_rounded_rect(&mut self, rect: HudRect, radius: f32, color: [f32; 4]) {
         let x0 = rect.x.floor() as i64;
         let y0 = rect.y.floor() as i64;
         let x1 = rect.right().ceil() as i64;
@@ -458,7 +458,13 @@ impl Canvas {
         }
     }
 
-    fn stroke_rounded_rect(&mut self, rect: HudRect, radius: f32, color: [f32; 4], width: f32) {
+    pub(crate) fn stroke_rounded_rect(
+        &mut self,
+        rect: HudRect,
+        radius: f32,
+        color: [f32; 4],
+        width: f32,
+    ) {
         let inner = HudRect::new(
             rect.x + width,
             rect.y + width,
@@ -487,7 +493,7 @@ impl Canvas {
         }
     }
 
-    fn draw_text(
+    pub(crate) fn draw_text(
         &mut self,
         font: &HudFont,
         text: &str,

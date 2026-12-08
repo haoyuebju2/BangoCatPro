@@ -1,6 +1,9 @@
 //! Bounded, non-blocking physical press events for local input statistics.
 
-use crate::{InputControl, InputEdge, InputEvent, InputSource, MonotonicMillis, MouseButton};
+use crate::{
+    InputControl, InputEdge, InputEvent, InputSource, MonotonicMillis, MouseButton,
+    PressedModifiers,
+};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex, Weak},
@@ -18,6 +21,7 @@ pub enum StatsControl {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StatsEvent {
     pub control: StatsControl,
+    pub modifiers: PressedModifiers,
     pub at: MonotonicMillis,
 }
 
@@ -37,7 +41,11 @@ impl StatsEvent {
             InputControl::Mouse(button) => StatsControl::Mouse(button),
             InputControl::Gamepad(_) => return None,
         };
-        Some(Self { control, at: *at })
+        Some(Self {
+            control,
+            modifiers: PressedModifiers::NONE,
+            at: *at,
+        })
     }
 }
 
@@ -49,7 +57,7 @@ struct State {
 }
 
 #[derive(Default)]
-pub(crate) struct StatsPublisher(Mutex<Weak<Mutex<State>>>);
+pub(crate) struct StatsPublisher(Mutex<Vec<Weak<Mutex<State>>>>);
 
 /// Subscriber that receives newly captured physical key/mouse presses without
 /// blocking the runtime worker.
@@ -59,32 +67,36 @@ pub struct StatsSubscription(Arc<Mutex<State>>);
 impl StatsPublisher {
     pub(crate) fn subscribe(&self) -> StatsSubscription {
         let state = Arc::new(Mutex::new(State::default()));
-        *self
+        let mut subscribers = self
             .0
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::downgrade(&state);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        subscribers.retain(|weak| weak.strong_count() > 0);
+        subscribers.push(Arc::downgrade(&state));
         StatsSubscription(state)
     }
 
     pub(crate) fn publish(&self, event: StatsEvent) {
-        let Some(state) = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .upgrade()
-        else {
-            return;
+        let active: Vec<Arc<Mutex<State>>> = {
+            let mut subscribers = self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            subscribers.retain(|weak| weak.strong_count() > 0);
+            subscribers.iter().filter_map(Weak::upgrade).collect()
         };
-        let mut state = state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if state.events.len() == MAX_BUFFERED_STATS_EVENTS {
-            state.overflow = state.overflow.saturating_add(1);
-            state.events.pop_front();
-        }
-        state.events.push_back(event);
-        if let Some(wake) = &state.wake {
-            wake.unpark();
+        for state in active {
+            let mut state = state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.events.len() == MAX_BUFFERED_STATS_EVENTS {
+                state.overflow = state.overflow.saturating_add(1);
+                state.events.pop_front();
+            }
+            state.events.push_back(event);
+            if let Some(wake) = &state.wake {
+                wake.unpark();
+            }
         }
     }
 }
@@ -127,6 +139,7 @@ mod tests {
             StatsEvent::captured_down(&down),
             Some(StatsEvent {
                 control: StatsControl::Key(0x04),
+                modifiers: PressedModifiers::NONE,
                 at: MonotonicMillis::new(10),
             })
         );
@@ -149,6 +162,7 @@ mod tests {
             StatsEvent::captured_down(&mouse),
             Some(StatsEvent {
                 control: StatsControl::Mouse(MouseButton::Right),
+                modifiers: PressedModifiers::NONE,
                 at: MonotonicMillis::new(12),
             })
         );

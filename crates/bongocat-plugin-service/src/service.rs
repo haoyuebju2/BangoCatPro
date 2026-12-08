@@ -53,6 +53,9 @@ pub struct PluginOverlayHandles {
     pub hud_consumer: HudConsumer,
     /// Where the window reports its own size and backing scale.
     pub viewport_reporter: HudViewportReporter,
+    /// Reader half of the viewport channel so host-side HUD overlays share the
+    /// same window size and backing scale reports.
+    pub viewport_reader: HudViewportReader,
     /// Where the window reports a click that landed on a plugin's control.
     pub interaction_sender: SyncSender<HudInteraction>,
 }
@@ -120,6 +123,7 @@ impl PluginService {
         let (client, endpoint) = PluginServiceClient::bounded(capacity);
         let (hud_producer, hud_consumer) = latest_hud_channel();
         let (viewport_reporter, viewport) = latest_viewport_channel();
+        let viewport_reader = viewport.clone();
         let (interaction_sender, interactions) = sync_channel(64);
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = Arc::clone(&stop);
@@ -150,6 +154,7 @@ impl PluginService {
             PluginOverlayHandles {
                 hud_consumer,
                 viewport_reporter,
+                viewport_reader,
                 interaction_sender,
             },
         ))

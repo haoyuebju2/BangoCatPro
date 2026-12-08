@@ -7,14 +7,14 @@
 use crate::{
     ModifierKey, SettingsBuildInfo, SettingsClient, SettingsCursorSettings,
     SettingsDailyInputStats, SettingsError, SettingsErrorCode, SettingsGamepadAutoSwitch,
-    SettingsGamepadAxisSettings, SettingsInputStatsSnapshot, SettingsLanguage, SettingsLogLevel,
-    SettingsLogging, SettingsModelAvailability, SettingsModelBehavior,
-    SettingsModelBehaviorBinding, SettingsModelBehaviorName, SettingsModelDiagnostic,
-    SettingsModelEntry, SettingsModelImportMonitor, SettingsModelImportOperation,
-    SettingsModelImportRequest, SettingsModelKey, SettingsModelMode, SettingsModelOrigin,
-    SettingsModelSettings, SettingsModelSourceCandidate, SettingsModelSourceContent,
-    SettingsMouseButtonCounts, SettingsMverMode, SettingsOperationId, SettingsOverlay,
-    SettingsRandomBehavior, SettingsRandomBehaviorMode, SettingsRuntimeErrorCode,
+    SettingsGamepadAxisSettings, SettingsInputStatsSnapshot, SettingsKeyDisplayStyle,
+    SettingsLanguage, SettingsLogLevel, SettingsLogging, SettingsModelAvailability,
+    SettingsModelBehavior, SettingsModelBehaviorBinding, SettingsModelBehaviorName,
+    SettingsModelDiagnostic, SettingsModelEntry, SettingsModelImportMonitor,
+    SettingsModelImportOperation, SettingsModelImportRequest, SettingsModelKey, SettingsModelMode,
+    SettingsModelOrigin, SettingsModelSettings, SettingsModelSourceCandidate,
+    SettingsModelSourceContent, SettingsMouseButtonCounts, SettingsMverMode, SettingsOperationId,
+    SettingsOverlay, SettingsRandomBehavior, SettingsRandomBehaviorMode, SettingsRuntimeErrorCode,
     SettingsShortcutBinding, SettingsShortcuts, SettingsSnapshot, SettingsStartupItemState,
     SettingsStartupItemStatus, SettingsStartupItemUnsupportedReason, SettingsTheme,
     SettingsWindowPlacement, SettingsWindowState,
@@ -212,6 +212,8 @@ pub(crate) type LoggingLevelSelectState = SelectState<SearchableVec<&'static str
 
 pub(crate) type RandomBehaviorModeSelectState = SelectState<SearchableVec<&'static str>>;
 
+pub(crate) type KeyDisplayStyleSelectState = SelectState<SearchableVec<&'static str>>;
+
 pub(crate) type GamepadModelSelectState = SelectState<SearchableVec<GamepadModelChoice>>;
 
 /// One dropdown of a plugin's own configuration panel.
@@ -358,6 +360,7 @@ pub struct SettingsView {
     /// the fixed mode catalogue, so it is rebuilt on every snapshot only to
     /// follow a language change, exactly like the theme and level dropdowns.
     pub(crate) random_behavior_mode_select: Entity<RandomBehaviorModeSelectState>,
+    pub(crate) key_display_style_select: Entity<KeyDisplayStyleSelectState>,
     /// The model each gamepad connection state switches to. Their option lists
     /// come from the model catalog, so they are rebuilt on every snapshot.
     pub(crate) gamepad_connected_model_select: Entity<GamepadModelSelectState>,

@@ -256,6 +256,16 @@ pub(super) fn snapshot(
             hide_on_idle: runtime.overlay_settings.hide_on_idle,
             hide_on_idle_delay_seconds: runtime.overlay_settings.hide_on_idle_delay_seconds,
             keep_inside_screen: runtime.overlay_settings.keep_inside_screen,
+            show_key_display: application.config().overlay.show_key_display,
+            key_display_style: match application.config().overlay.key_display_style {
+                bongocat_config::KeyDisplayStyle::Current => {
+                    bongocat_ui_protocol::SettingsKeyDisplayStyle::Current
+                }
+                bongocat_config::KeyDisplayStyle::History => {
+                    bongocat_ui_protocol::SettingsKeyDisplayStyle::History
+                }
+            },
+            show_typing_speed: application.config().overlay.show_typing_speed,
         },
         motion_audio_enabled: runtime.motion_audio_enabled,
         command_shortcuts_enabled: application.config().shortcuts.commands_enabled,

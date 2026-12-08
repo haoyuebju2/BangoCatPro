@@ -67,6 +67,33 @@ pub(super) fn random_behavior_mode_options(
         .map(|mode| random_behavior_mode_display_name(mode, display_language))
 }
 
+pub(super) fn key_display_style_display_name(
+    style: SettingsKeyDisplayStyle,
+    display_language: SettingsLanguage,
+) -> &'static str {
+    let key = match style {
+        SettingsKeyDisplayStyle::Current => "settings.overlay.key_display.style.options.current",
+        SettingsKeyDisplayStyle::History => "settings.overlay.key_display.style.options.history",
+    };
+    bongocat_i18n::text(display_language.catalog_locale(), key)
+}
+
+pub(super) fn key_display_style_from_display_name(
+    name: &str,
+    display_language: SettingsLanguage,
+) -> Option<SettingsKeyDisplayStyle> {
+    SettingsKeyDisplayStyle::ALL
+        .into_iter()
+        .find(|style| key_display_style_display_name(*style, display_language) == name)
+}
+
+pub(super) fn key_display_style_options(
+    display_language: SettingsLanguage,
+) -> [&'static str; SettingsKeyDisplayStyle::ALL.len()] {
+    SettingsKeyDisplayStyle::ALL
+        .map(|style| key_display_style_display_name(style, display_language))
+}
+
 /// Which gamepad connection state one of the two model targets answers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum GamepadConnectionState {

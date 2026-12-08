@@ -422,6 +422,24 @@
       },
       "maximum_fps": {
         "label": "최대 FPS"
+      },
+      "key_display": {
+        "title": "실시간 키 말풍선",
+        "enabled": {
+          "label": "실시간 키 입력 표시",
+          "description": "펫 오른쪽에 말풍선으로 누른 키보드 키를 표시합니다."
+        },
+        "style": {
+          "label": "말풍선 스타일",
+          "options": {
+            "current": "현재 키",
+            "history": "최근 키"
+          }
+        },
+        "speed": {
+          "label": "입력 속도 표시 (KPS / CPM)",
+          "description": "펫 창 오른쪽 하단에 초당 및 분당 키 입력 속도를 실시간 표시합니다."
+        }
       }
     },
     "models": {
@@ -655,6 +673,14 @@
     "top_keys": {
       "title": "자주 누른 키 순위"
     },
-    "empty": "이 기간에 기록된 입력이 아직 없습니다."
+    "empty": "이 기간에 기록된 입력이 아직 없습니다.",
+    "speed": {
+      "current_kps": "실시간 속도 (KPS)",
+      "current_cpm": "실시간 속도 (CPM)",
+      "today_peak": "오늘 최고 속도",
+      "lifetime_peak": "역대 최고 속도",
+      "kps_unit": "키 / 초",
+      "cpm_unit": "키 / 분"
+    }
   }
 }

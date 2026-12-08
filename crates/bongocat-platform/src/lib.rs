@@ -66,6 +66,8 @@ mod startup_item_windows;
 mod startup_task;
 
 mod startup_permission;
+#[cfg(target_os = "windows")]
+pub use startup_permission::try_relaunch_elevated;
 pub use startup_permission::{
     InputPermission, STARTUP_PERMISSION_CAPABILITY, StartupPermissionPrompt,
     StartupPermissionStatus, check_startup_permission, startup_permission_available,

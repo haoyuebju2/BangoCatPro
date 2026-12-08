@@ -522,6 +522,9 @@ fn service_orders_updates_persists_them_and_stops_runtime() {
         hide_on_idle: true,
         hide_on_idle_delay_seconds: 30,
         keep_inside_screen: false,
+        show_key_display: true,
+        key_display_style: bongocat_ui_protocol::SettingsKeyDisplayStyle::History,
+        show_typing_speed: true,
     };
     let configured = client
         .set_overlay_settings_blocking(selected_config_revision, overlay_settings)
@@ -681,6 +684,9 @@ fn service_rejects_stale_overlay_settings_without_mutating_runtime_or_config() {
         hide_on_idle: true,
         hide_on_idle_delay_seconds: 30,
         keep_inside_screen: false,
+        show_key_display: true,
+        key_display_style: bongocat_ui_protocol::SettingsKeyDisplayStyle::History,
+        show_typing_speed: true,
     };
     let committed = client
         .set_overlay_settings_blocking(initial_config_revision, original_settings)
@@ -701,6 +707,9 @@ fn service_rejects_stale_overlay_settings_without_mutating_runtime_or_config() {
         hide_on_idle: false,
         hide_on_idle_delay_seconds: 0,
         keep_inside_screen: true,
+        show_key_display: false,
+        key_display_style: bongocat_ui_protocol::SettingsKeyDisplayStyle::Current,
+        show_typing_speed: false,
     };
     let error = client
         .set_overlay_settings_blocking(initial_config_revision, stale_settings)

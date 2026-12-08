@@ -635,6 +635,112 @@ impl Render for SettingsView {
                 SettingGroup::new()
                     .title(bongocat_i18n::text(
                         language.catalog_locale(),
+                        "settings.overlay.key_display.title",
+                    ))
+                    .items(with_search_keywords(
+                        vec![
+                            SettingItem::new(
+                                bongocat_i18n::text(
+                                    language.catalog_locale(),
+                                    "settings.overlay.key_display.enabled.label",
+                                ),
+                                SettingField::switch(
+                                    {
+                                        let view = view_entity.clone();
+                                        move |app| {
+                                            view.read(app)
+                                                .snapshot
+                                                .as_ref()
+                                                .is_some_and(|s| s.overlay.show_key_display)
+                                        }
+                                    },
+                                    {
+                                        let view = view_entity.clone();
+                                        move |value, app| {
+                                            view.update(app, |view, cx| {
+                                                if let Some(snapshot) = view.snapshot.as_ref() {
+                                                    let mut settings = snapshot.overlay;
+                                                    settings.show_key_display = value;
+                                                    view.set_overlay_settings(settings, cx);
+                                                }
+                                            });
+                                        }
+                                    },
+                                ),
+                            )
+                            .description(bongocat_i18n::text(
+                                language.catalog_locale(),
+                                "settings.overlay.key_display.enabled.description",
+                            ))
+                            .disabled(editing_blocked),
+                            SettingItem::new(
+                                bongocat_i18n::text(
+                                    language.catalog_locale(),
+                                    "settings.overlay.key_display.style.label",
+                                ),
+                                SettingField::element({
+                                    let view = view_entity.clone();
+                                    let key_display_enabled = snapshot
+                                        .as_ref()
+                                        .is_some_and(|s| s.overlay.show_key_display);
+                                    move |_: &RenderOptions, window: &mut Window, app: &mut App| {
+                                        let state = view.read(app).key_display_style_select.clone();
+                                        Select::new(&state)
+                                            .menu_width(dropdown_menu_width(
+                                                window,
+                                                key_display_style_options(language),
+                                            ))
+                                            .disabled(editing_blocked || !key_display_enabled)
+                                            .into_any_element()
+                                    }
+                                }),
+                            )
+                            .disabled(
+                                editing_blocked
+                                    || !snapshot
+                                        .as_ref()
+                                        .is_some_and(|s| s.overlay.show_key_display),
+                            ),
+                            SettingItem::new(
+                                bongocat_i18n::text(
+                                    language.catalog_locale(),
+                                    "settings.overlay.key_display.speed.label",
+                                ),
+                                SettingField::switch(
+                                    {
+                                        let view = view_entity.clone();
+                                        move |app| {
+                                            view.read(app)
+                                                .snapshot
+                                                .as_ref()
+                                                .is_some_and(|s| s.overlay.show_typing_speed)
+                                        }
+                                    },
+                                    {
+                                        let view = view_entity.clone();
+                                        move |value, app| {
+                                            view.update(app, |view, cx| {
+                                                if let Some(snapshot) = view.snapshot.as_ref() {
+                                                    let mut settings = snapshot.overlay;
+                                                    settings.show_typing_speed = value;
+                                                    view.set_overlay_settings(settings, cx);
+                                                }
+                                            });
+                                        }
+                                    },
+                                ),
+                            )
+                            .description(bongocat_i18n::text(
+                                language.catalog_locale(),
+                                "settings.overlay.key_display.speed.description",
+                            ))
+                            .disabled(editing_blocked),
+                        ],
+                        &model_window_behavior_keywords,
+                    )),
+                SettingGroup::new()
+                    .title(bongocat_i18n::text(
+                        language.catalog_locale(),
                         "settings.overlay.appearance.title",
                     ))
                     .items(with_search_keywords(

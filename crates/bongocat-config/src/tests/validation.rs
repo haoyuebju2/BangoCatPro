@@ -494,6 +494,32 @@ fn overlay_idle_hide_fields_default_when_missing_from_older_data() {
 }
 
 #[test]
+fn overlay_key_display_fields_default_when_missing_from_older_data() {
+    let mut value = serde_json::to_value(NativeConfig::default()).expect("serialize default");
+    let overlay = value["overlay"]
+        .as_object_mut()
+        .expect("overlay is an object");
+    overlay.remove("show_key_display");
+    overlay.remove("key_display_style");
+    overlay.remove("show_typing_speed");
+    let decoded: NativeConfig =
+        serde_json::from_value(value).expect("older config without key display fields must load");
+    assert!(!decoded.overlay.show_key_display);
+    assert_eq!(decoded.overlay.key_display_style, KeyDisplayStyle::Current);
+    assert!(!decoded.overlay.show_typing_speed);
+
+    let mut enabled = decoded;
+    enabled.overlay.show_key_display = true;
+    enabled.overlay.key_display_style = KeyDisplayStyle::History;
+    enabled.overlay.show_typing_speed = true;
+    enabled.validate().expect("enabled key display is valid");
+    let encoded = serde_json::to_string(&enabled).expect("serialize enabled key display");
+    let round_trip: NativeConfig =
+        serde_json::from_str(&encoded).expect("deserialize enabled key display");
+    assert_eq!(round_trip, enabled);
+}
+
+#[test]
 fn overlay_hover_hide_switch_defaults_to_off_and_round_trips() {
     let config = NativeConfig::default();
     assert!(!config.overlay.hide_on_pointer_hover);

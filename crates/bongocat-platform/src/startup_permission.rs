@@ -440,11 +440,15 @@ mod platform {
 #[cfg(target_os = "windows")]
 mod platform {
     use crate::StartupPermissionPrompt;
-    use std::{mem::size_of, path::Path};
-    use windows::Win32::{
-        Foundation::{CloseHandle, HANDLE},
-        Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
-        System::Threading::{GetCurrentProcess, OpenProcessToken},
+    use std::{ffi::OsStr, mem::size_of, os::windows::ffi::OsStrExt, path::Path};
+    use windows::{
+        Win32::{
+            Foundation::{CloseHandle, HANDLE},
+            Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
+            System::Threading::{GetCurrentProcess, OpenProcessToken},
+            UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        },
+        core::{PCWSTR, w},
     };
 
     pub const CAPABILITY: &str = "administrator";
@@ -480,6 +484,95 @@ mod platform {
 
     fn reveal_executable(executable: &Path) -> bool {
         opener::reveal(executable).is_ok()
+    }
+
+    pub fn try_relaunch_elevated(extra_args: &[&str]) -> bool {
+        if process_is_elevated() {
+            return false;
+        }
+        let Ok(executable) = std::env::current_exe() else {
+            return false;
+        };
+        let mut args: Vec<String> = std::env::args().skip(1).collect();
+        for arg in extra_args {
+            args.push((*arg).to_owned());
+        }
+        let parameters = format_windows_command_args(&args);
+        let exe_wide = to_wide_null(executable.as_os_str());
+        let params_wide = to_wide_null(OsStr::new(&parameters));
+        let cwd_wide = std::env::current_dir()
+            .ok()
+            .map(|dir| to_wide_null(dir.as_os_str()));
+
+        // SAFETY: all wide buffers are NUL-terminated and live across the synchronous
+        // `ShellExecuteW` call; a null parent HWND is documented for top-level launches.
+        let result = unsafe {
+            ShellExecuteW(
+                None,
+                w!("runas"),
+                PCWSTR(exe_wide.as_ptr()),
+                if parameters.is_empty() {
+                    PCWSTR::null()
+                } else {
+                    PCWSTR(params_wide.as_ptr())
+                },
+                cwd_wide
+                    .as_ref()
+                    .map_or_else(PCWSTR::null, |wide| PCWSTR(wide.as_ptr())),
+                SW_SHOWNORMAL,
+            )
+        };
+        (result.0 as isize) > 32
+    }
+
+    fn to_wide_null(value: &OsStr) -> Vec<u16> {
+        value.encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    pub(super) fn format_windows_command_args(args: &[String]) -> String {
+        args.iter()
+            .map(|arg| quote_windows_arg(arg))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn quote_windows_arg(arg: &str) -> String {
+        if !arg.is_empty()
+            && !arg
+                .chars()
+                .any(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '"'))
+        {
+            return arg.to_owned();
+        }
+        let mut quoted = String::with_capacity(arg.len() + 2);
+        quoted.push('"');
+        let mut backslashes = 0usize;
+        for ch in arg.chars() {
+            match ch {
+                '\\' => {
+                    backslashes += 1;
+                }
+                '"' => {
+                    for _ in 0..(backslashes * 2 + 1) {
+                        quoted.push('\\');
+                    }
+                    quoted.push('"');
+                    backslashes = 0;
+                }
+                _ => {
+                    for _ in 0..backslashes {
+                        quoted.push('\\');
+                    }
+                    backslashes = 0;
+                    quoted.push(ch);
+                }
+            }
+        }
+        for _ in 0..(backslashes * 2) {
+            quoted.push('\\');
+        }
+        quoted.push('"');
+        quoted
     }
 
     /// Reads `TokenElevation` from the current process token.
@@ -527,6 +620,17 @@ fn requested_permission_flow(result: &rfd::MessageDialogResult, primary: &str) -
         rfd::MessageDialogResult::Ok | rfd::MessageDialogResult::Yes => true,
         rfd::MessageDialogResult::No | rfd::MessageDialogResult::Cancel => false,
     }
+}
+
+/// Attempts to relaunch the current executable with Administrator privileges via
+/// Windows UAC (`ShellExecuteW` with the `"runas"` verb).
+///
+/// Returns `true` when Windows accepted elevation and launched the elevated child,
+/// meaning the caller should exit promptly. Returns `false` if the process is
+/// already elevated or the user declined UAC.
+#[cfg(target_os = "windows")]
+pub fn try_relaunch_elevated(extra_args: &[&str]) -> bool {
+    platform::try_relaunch_elevated(extra_args)
 }
 
 #[cfg(test)]
@@ -717,5 +821,16 @@ mod tests {
             STARTUP_PERMISSION_CAPABILITY,
             "input_monitoring" | "administrator"
         ));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_relaunch_args_quote_spaces_and_quotes() {
+        let formatted = platform::format_windows_command_args(&[
+            "--no-elevate".to_owned(),
+            "path with spaces".to_owned(),
+            "a\"b".to_owned(),
+        ]);
+        assert_eq!(formatted, "--no-elevate \"path with spaces\" \"a\\\"b\"");
     }
 }
