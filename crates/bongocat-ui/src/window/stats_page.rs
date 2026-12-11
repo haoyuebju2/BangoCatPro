@@ -625,12 +625,13 @@ const HEATMAP_ROWS: &[&[HeatmapKey]] = &[
 
 pub(super) fn content(
     view: &mut SettingsView,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<SettingsView>,
     tokens: Tokens,
 ) -> AnyElement {
     let language = view.display_language();
     let locale = language.catalog_locale();
+    let viewport_width = f32::from(window.viewport_size().width);
     let range = view.input_stats_range;
     let selection = view.input_stats_selection.clone();
     let calendar_expanded = view.input_stats_calendar_expanded;
@@ -902,6 +903,7 @@ pub(super) fn content(
             &stats_snapshot,
             selection.as_ref().and_then(StatsSelection::as_dates),
             calendar_expanded,
+            viewport_width,
             view_handle,
             locale,
             tokens,
@@ -1609,10 +1611,25 @@ fn weekday_label_key(dow: usize) -> Option<&'static str> {
     }
 }
 
+fn calendar_cell_metrics(viewport_width: f32) -> (f32, f32) {
+    // Sidebar (220) + page padding & scrollbar (~64) + card padding (34) + weekday column (34).
+    const CHROME_WIDTH: f32 = 352.0;
+    let available = (viewport_width - CHROME_WIDTH).max(0.0);
+    let gap = if available >= 700.0 { 3.0 } else { 2.0 };
+    let raw_size =
+        ((available - gap * (CALENDAR_WEEKS as f32 - 1.0)) / CALENDAR_WEEKS as f32).floor();
+    // Always render exact N×N squares: floor at 9px (horizontally scrollable on narrow windows)
+    // and cap at 14px so wide/maximized screens keep crisp contribution-grid proportions.
+    let cell_size = raw_size.clamp(9.0, 14.0);
+    (cell_size, gap)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_calendar_heatmap(
     snapshot: &SettingsInputStatsSnapshot,
     selection: Option<&StatsDateSelection>,
     expanded: bool,
+    viewport_width: f32,
     view: Entity<SettingsView>,
     locale: &'static str,
     tokens: Tokens,
@@ -1621,6 +1638,7 @@ fn render_calendar_heatmap(
     let anchor = LocalCalendarDate::parse_ymd(&snapshot.today)
         .unwrap_or_else(bongocat_platform::local_calendar_date);
     let (segments, max_day_total) = build_calendar_segments(anchor, &snapshot.days);
+    let (cell_size, cell_gap) = calendar_cell_metrics(viewport_width);
     let empty_bg = cx.theme().secondary;
     let cyan = cx.theme().cyan;
     let visible_count = if expanded {
@@ -1692,14 +1710,17 @@ fn render_calendar_heatmap(
             .child(div().text_xs().text_color(tokens.muted).child(summary_text));
 
         let mut month_row = div()
-            .w_full()
             .flex()
             .items_center()
-            .gap(px(2.0))
+            .gap(px(cell_gap))
             .child(div().w(px(30.0)).flex_shrink_0());
 
         for month in &segment.month_labels {
-            let mut slot = div().flex_1().min_w_0().h(px(14.0)).relative();
+            let mut slot = div()
+                .w(px(cell_size))
+                .flex_shrink_0()
+                .h(px(14.0))
+                .relative();
             if let Some(month_num) = *month {
                 slot = slot.child(
                     div()
@@ -1716,19 +1737,19 @@ fn render_calendar_heatmap(
         }
 
         let mut rows = div()
-            .w_full()
+            .pr_4()
             .flex()
             .flex_col()
-            .gap(px(2.0))
+            .gap(px(cell_gap))
             .child(month_row);
 
         for dow in 0..7 {
             let weekday_label = weekday_label_key(dow).map(|key| bongocat_i18n::text(locale, key));
-            let mut day_row = div().w_full().flex().items_center().gap(px(2.0)).child(
+            let mut day_row = div().flex().items_center().gap(px(cell_gap)).child(
                 div()
                     .w(px(30.0))
                     .flex_shrink_0()
-                    .h(px(11.0))
+                    .h(px(cell_size))
                     .pr_1()
                     .flex()
                     .items_center()
@@ -1770,9 +1791,8 @@ fn render_calendar_heatmap(
 
                     let square = div()
                         .id(("stats-cal-cell", cell_uid))
-                        .flex_1()
-                        .min_w(px(6.0))
-                        .h(px(11.0))
+                        .size(px(cell_size))
+                        .flex_shrink_0()
                         .rounded(px(2.0))
                         .bg(bg)
                         .cursor_pointer()
@@ -1789,12 +1809,19 @@ fn render_calendar_heatmap(
                         });
                     day_row = day_row.child(square);
                 } else {
-                    day_row = day_row.child(div().flex_1().min_w(px(6.0)).h(px(11.0)));
+                    day_row = day_row.child(div().size(px(cell_size)).flex_shrink_0());
                 }
             }
 
             rows = rows.child(day_row);
         }
+
+        let scrollable_grid = div()
+            .id(("stats-cal-grid", seg_index))
+            .w_full()
+            .overflow_x_scroll()
+            .pb_1()
+            .child(rows);
 
         body = body.child(
             div()
@@ -1803,7 +1830,7 @@ fn render_calendar_heatmap(
                 .flex_col()
                 .gap_1p5()
                 .child(segment_header)
-                .child(rows),
+                .child(scrollable_grid),
         );
     }
 
