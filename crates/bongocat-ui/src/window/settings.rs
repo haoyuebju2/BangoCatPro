@@ -219,7 +219,8 @@ impl SettingsView {
                 match result {
                     Ok(stats) => {
                         view.input_stats = Some(stats);
-                        view.input_stats_selected_date = None;
+                        view.input_stats_selection = None;
+                        view.input_stats_calendar_expanded = false;
                         view.input_stats_reset_success_pending = true;
                     }
                     Err(error) => {
@@ -234,25 +235,70 @@ impl SettingsView {
 
     pub(super) fn set_input_stats_range(&mut self, range: StatsRange, cx: &mut Context<Self>) {
         self.input_stats_range = range;
-        self.input_stats_selected_date = None;
+        self.input_stats_selection = None;
         cx.notify();
     }
 
-    pub(super) fn toggle_input_stats_selected_date(
+    pub(super) fn select_input_stats_date(
         &mut self,
         date: String,
+        extend_range: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.input_stats_selected_date.as_deref() == Some(date.as_str()) {
-            self.input_stats_selected_date = None;
+        if extend_range {
+            let next = match &self.input_stats_selection {
+                Some(StatsSelection::Dates(existing)) => existing.extend_to(date),
+                _ => StatsDateSelection::single(date),
+            };
+            self.input_stats_selection = Some(StatsSelection::Dates(next));
+        } else if matches!(
+            &self.input_stats_selection,
+            Some(StatsSelection::Dates(selection))
+                if selection.is_single() && selection.start == date
+        ) {
+            self.input_stats_selection = None;
         } else {
-            self.input_stats_selected_date = Some(date);
+            self.input_stats_selection =
+                Some(StatsSelection::Dates(StatsDateSelection::single(date)));
+        }
+        cx.notify();
+    }
+
+    pub(super) fn select_input_stats_hour(
+        &mut self,
+        date: String,
+        hour: u8,
+        extend_range: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let hour = hour.min(23);
+        if extend_range {
+            let next = match &self.input_stats_selection {
+                Some(StatsSelection::Hours(existing)) => existing.extend_to(date, hour),
+                _ => StatsHourSelection::single(date, hour),
+            };
+            self.input_stats_selection = Some(StatsSelection::Hours(next));
+        } else if matches!(
+            &self.input_stats_selection,
+            Some(StatsSelection::Hours(selection))
+                if selection.is_single() && selection.start == (date.clone(), hour)
+        ) {
+            self.input_stats_selection = None;
+        } else {
+            self.input_stats_selection = Some(StatsSelection::Hours(StatsHourSelection::single(
+                date, hour,
+            )));
         }
         cx.notify();
     }
 
     pub(super) fn clear_input_stats_selected_date(&mut self, cx: &mut Context<Self>) {
-        self.input_stats_selected_date = None;
+        self.input_stats_selection = None;
+        cx.notify();
+    }
+
+    pub(super) fn toggle_input_stats_calendar_expanded(&mut self, cx: &mut Context<Self>) {
+        self.input_stats_calendar_expanded = !self.input_stats_calendar_expanded;
         cx.notify();
     }
 

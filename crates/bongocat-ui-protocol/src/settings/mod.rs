@@ -49,7 +49,8 @@ pub use input_diagnostics::{
     SettingsInputServiceStatus,
 };
 pub use input_stats::{
-    SettingsDailyInputStats, SettingsInputStatsSnapshot, SettingsMouseButtonCounts,
+    SettingsDailyInputStats, SettingsHourlyInputStats, SettingsInputStatsSnapshot,
+    SettingsMouseButtonCounts,
 };
 pub use logging::{SettingsLanguage, SettingsLogLevel, SettingsLogging};
 pub use model_catalog::{

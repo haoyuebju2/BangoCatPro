@@ -628,7 +628,8 @@
       "today": "Hôm nay",
       "last_7_days": "7 ngày qua",
       "last_30_days": "30 ngày qua",
-      "all_time": "Tất cả"
+      "all_time": "Tất cả",
+      "last_24_hours": "24 giờ"
     },
     "selected_day": {
       "label": "Ngày: %{date}",
@@ -648,7 +649,8 @@
       "total": "Tổng lượt nhập",
       "top_key": "Phím dùng nhiều nhất",
       "active_days": "%{count} ngày hoạt động",
-      "none": "Chưa có"
+      "none": "Chưa có",
+      "active_hours": "%{count} giờ hoạt động"
     },
     "daily": {
       "title": "Hoạt động theo ngày",
@@ -681,6 +683,54 @@
       "lifetime_peak": "Đỉnh mọi thời đại",
       "kps_unit": "phím / giây",
       "cpm_unit": "phím / phút"
+    },
+    "selected_range": {
+      "label": "Khoảng ngày: %{start} – %{end}"
+    },
+    "calendar": {
+      "title": "Bản đồ nhiệt hoạt động hằng ngày",
+      "subtitle": "Lượt nhập hằng ngày trong 53 tuần gần nhất; mở rộng để so sánh các đoạn 53 tuần trước cùng thang màu",
+      "shift_hint": "Giữ Shift và nhấp để chọn khoảng ngày liên tiếp",
+      "segment_summary": "Tổng %{total} · %{keyboard} phím · %{mouse} nhấp chuột",
+      "tooltip_day": "%{date} · Tổng %{total} (Bàn phím %{keyboard} · Chuột %{mouse})",
+      "tooltip_empty": "%{date} · Không có dữ liệu",
+      "legend_less": "Ít",
+      "legend_more": "Nhiều",
+      "expand_earlier": "Mở rộng giai đoạn trước (+%{count})",
+      "collapse_earlier": "Thu gọn giai đoạn trước",
+      "weekdays": {
+        "mon": "T2",
+        "wed": "T4",
+        "fri": "T6",
+        "sun": "CN"
+      },
+      "months": {
+        "m1": "Th1",
+        "m2": "Th2",
+        "m3": "Th3",
+        "m4": "Th4",
+        "m5": "Th5",
+        "m6": "Th6",
+        "m7": "Th7",
+        "m8": "Th8",
+        "m9": "Th9",
+        "m10": "Th10",
+        "m11": "Th11",
+        "m12": "Th12"
+      }
+    },
+    "selected_hour": {
+      "label": "Giờ: %{slot}"
+    },
+    "selected_hour_range": {
+      "label": "Khung giờ: %{start} – %{end}"
+    },
+    "hourly": {
+      "title_today": "Hôm nay theo từng giờ",
+      "title_24h": "24 giờ qua theo từng giờ",
+      "hint": "Nhấp vào cột giờ để xem chi tiết; giữ Shift và nhấp để chọn khoảng giờ liên tiếp",
+      "tooltip_hour": "%{date} %{hour}:00–%{hour}:59 · Tổng %{total} (Bàn phím %{keyboard} · Chuột %{mouse})",
+      "tooltip_empty": "%{date} %{hour}:00–%{hour}:59 · Không có dữ liệu"
     }
   }
 }

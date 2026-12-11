@@ -36,6 +36,22 @@ impl SettingsMouseButtonCounts {
     }
 }
 
+/// Aggregated keyboard and mouse counts for one local hour (`0..=23`).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SettingsHourlyInputStats {
+    pub keyboard_total: u64,
+    pub mouse_total: u64,
+    /// Press counts keyed by USB HID Keyboard/Keypad usage ID (and Apple globe `0xff03`).
+    pub keys: BTreeMap<u16, u64>,
+    pub mouse_buttons: SettingsMouseButtonCounts,
+}
+
+impl SettingsHourlyInputStats {
+    pub const fn total(&self) -> u64 {
+        self.keyboard_total.saturating_add(self.mouse_total)
+    }
+}
+
 /// Aggregated keyboard and mouse counts for one local calendar date (`YYYY-MM-DD`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SettingsDailyInputStats {
@@ -47,6 +63,8 @@ pub struct SettingsDailyInputStats {
     pub mouse_buttons: SettingsMouseButtonCounts,
     /// Highest 1-second keyboard press rate (KPS) observed on this date.
     pub peak_kps: u32,
+    /// Per-hour breakdown keyed by local hour (`0..=23`).
+    pub hours: BTreeMap<u8, SettingsHourlyInputStats>,
 }
 
 impl SettingsDailyInputStats {
@@ -60,6 +78,8 @@ impl SettingsDailyInputStats {
 pub struct SettingsInputStatsSnapshot {
     /// Current local calendar date (`YYYY-MM-DD`).
     pub today: String,
+    /// Current local 24-hour clock hour (`0..=23`).
+    pub current_hour: u8,
     /// Daily buckets in ascending date order.
     pub days: Vec<SettingsDailyInputStats>,
     pub lifetime_keyboard_total: u64,

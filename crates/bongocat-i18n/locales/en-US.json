@@ -628,7 +628,8 @@
       "today": "Today",
       "last_7_days": "Last 7 days",
       "last_30_days": "Last 30 days",
-      "all_time": "All time"
+      "all_time": "All time",
+      "last_24_hours": "24h"
     },
     "selected_day": {
       "label": "Day: %{date}",
@@ -648,7 +649,8 @@
       "total": "Total inputs",
       "top_key": "Most pressed key",
       "active_days": "%{count} active days",
-      "none": "None"
+      "none": "None",
+      "active_hours": "%{count} active hours"
     },
     "daily": {
       "title": "Daily activity",
@@ -681,6 +683,54 @@
       "lifetime_peak": "All-time peak",
       "kps_unit": "keys / sec",
       "cpm_unit": "keys / min"
+    },
+    "selected_range": {
+      "label": "Range: %{start} – %{end}"
+    },
+    "calendar": {
+      "title": "Daily Activity Heatmap",
+      "subtitle": "Daily input over the last 53 weeks; expand to compare earlier 53-week blocks on the same color scale",
+      "shift_hint": "Shift+Click to select a date range",
+      "segment_summary": "%{total} total · %{keyboard} keys · %{mouse} clicks",
+      "tooltip_day": "%{date} · %{total} total (Keys %{keyboard} · Mouse %{mouse})",
+      "tooltip_empty": "%{date} · No activity",
+      "legend_less": "Less",
+      "legend_more": "More",
+      "expand_earlier": "Show earlier blocks (+%{count})",
+      "collapse_earlier": "Hide earlier blocks",
+      "weekdays": {
+        "mon": "Mon",
+        "wed": "Wed",
+        "fri": "Fri",
+        "sun": "Sun"
+      },
+      "months": {
+        "m1": "Jan",
+        "m2": "Feb",
+        "m3": "Mar",
+        "m4": "Apr",
+        "m5": "May",
+        "m6": "Jun",
+        "m7": "Jul",
+        "m8": "Aug",
+        "m9": "Sep",
+        "m10": "Oct",
+        "m11": "Nov",
+        "m12": "Dec"
+      }
+    },
+    "selected_hour": {
+      "label": "Hour: %{slot}"
+    },
+    "selected_hour_range": {
+      "label": "Hours: %{start} – %{end}"
+    },
+    "hourly": {
+      "title_today": "Today by Hour",
+      "title_24h": "Last 24 Hours by Hour",
+      "hint": "Click an hour bar to inspect that hour; Shift+Click for a range",
+      "tooltip_hour": "%{date} %{hour}:00–%{hour}:59 · %{total} total (Keys %{keyboard} · Mouse %{mouse})",
+      "tooltip_empty": "%{date} %{hour}:00–%{hour}:59 · No activity"
     }
   }
 }

@@ -628,7 +628,8 @@
       "today": "Сегодня",
       "last_7_days": "За 7 дней",
       "last_30_days": "За 30 дней",
-      "all_time": "За всё время"
+      "all_time": "За всё время",
+      "last_24_hours": "24 ч"
     },
     "selected_day": {
       "label": "День: %{date}",
@@ -648,7 +649,8 @@
       "total": "Всего вводов",
       "top_key": "Частая клавиша",
       "active_days": "Активных дней: %{count}",
-      "none": "Нет"
+      "none": "Нет",
+      "active_hours": "Активно часов: %{count}"
     },
     "daily": {
       "title": "Активность по дням",
@@ -681,6 +683,54 @@
       "lifetime_peak": "Рекорд за всё время",
       "kps_unit": "клав. / сек",
       "cpm_unit": "клав. / мин"
+    },
+    "selected_range": {
+      "label": "Период: %{start} – %{end}"
+    },
+    "calendar": {
+      "title": "Тепловая карта активности по дням",
+      "subtitle": "Ежедневный ввод за последние 53 недели; разверните, чтобы сравнивать ранние 53-недельные периоды по одной шкале",
+      "shift_hint": "Shift+клик для выбора диапазона дат",
+      "segment_summary": "Всего %{total} · клавиатура %{keyboard} · мышь %{mouse}",
+      "tooltip_day": "%{date} · Всего %{total} (Клавиатура %{keyboard} · Мышь %{mouse})",
+      "tooltip_empty": "%{date} · Нет данных",
+      "legend_less": "Меньше",
+      "legend_more": "Больше",
+      "expand_earlier": "Показать ранние периоды (+%{count})",
+      "collapse_earlier": "Скрыть ранние периоды",
+      "weekdays": {
+        "mon": "Пн",
+        "wed": "Ср",
+        "fri": "Пт",
+        "sun": "Вс"
+      },
+      "months": {
+        "m1": "Янв",
+        "m2": "Фев",
+        "m3": "Мар",
+        "m4": "Апр",
+        "m5": "Май",
+        "m6": "Июн",
+        "m7": "Июл",
+        "m8": "Авг",
+        "m9": "Сен",
+        "m10": "Окт",
+        "m11": "Ноя",
+        "m12": "Дек"
+      }
+    },
+    "selected_hour": {
+      "label": "Час: %{slot}"
+    },
+    "selected_hour_range": {
+      "label": "Часы: %{start} – %{end}"
+    },
+    "hourly": {
+      "title_today": "Сегодня по часам",
+      "title_24h": "Последние 24 часа по часам",
+      "hint": "Нажмите на столбец часа для детализации; Shift+клик — диапазон часов",
+      "tooltip_hour": "%{date} %{hour}:00–%{hour}:59 · Всего %{total} (Клавиатура %{keyboard} · Мышь %{mouse})",
+      "tooltip_empty": "%{date} %{hour}:00–%{hour}:59 · Нет данных"
     }
   }
 }

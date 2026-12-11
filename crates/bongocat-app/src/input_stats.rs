@@ -5,11 +5,12 @@
 //! text are never recorded.
 
 use bongocat_input::MouseButton;
-use bongocat_platform::local_calendar_date;
+use bongocat_platform::local_calendar_date_and_hour;
 use bongocat_runtime::{StatsControl, StatsEvent, StatsSubscription};
 use bongocat_storage::{create_private_dir_all, write_private_atomic};
 use bongocat_ui_protocol::{
-    SettingsDailyInputStats, SettingsInputStatsSnapshot, SettingsMouseButtonCounts,
+    SettingsDailyInputStats, SettingsHourlyInputStats, SettingsInputStatsSnapshot,
+    SettingsMouseButtonCounts,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -61,6 +62,18 @@ impl From<PersistedMouseButtons> for SettingsMouseButtonCounts {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+struct PersistedHourlyStats {
+    #[serde(default)]
+    keyboard_total: u64,
+    #[serde(default)]
+    mouse_total: u64,
+    #[serde(default)]
+    keys: BTreeMap<u16, u64>,
+    #[serde(default)]
+    mouse_buttons: PersistedMouseButtons,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 struct PersistedDailyStats {
     #[serde(default)]
     keyboard_total: u64,
@@ -72,6 +85,8 @@ struct PersistedDailyStats {
     mouse_buttons: PersistedMouseButtons,
     #[serde(default)]
     peak_kps: u32,
+    #[serde(default)]
+    hours: BTreeMap<u8, PersistedHourlyStats>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -107,14 +122,15 @@ impl SharedState {
         }
     }
 
-    fn apply_events(&mut self, events: &[StatsEvent], date: &str) {
-        self.apply_events_at(events, date, Instant::now());
+    fn apply_events(&mut self, events: &[StatsEvent], date: &str, hour: u8) {
+        self.apply_events_at(events, date, hour, Instant::now());
     }
 
-    fn apply_events_at(&mut self, events: &[StatsEvent], date: &str, now: Instant) {
+    fn apply_events_at(&mut self, events: &[StatsEvent], date: &str, hour: u8, now: Instant) {
         if events.is_empty() {
             return;
         }
+        let hour = hour.min(23);
         let latest_at = events
             .iter()
             .map(|event| event.at.value())
@@ -128,6 +144,11 @@ impl SharedState {
                     let entry = day.keys.entry(usage).or_insert(0);
                     *entry = entry.saturating_add(1);
 
+                    let hour_bucket = day.hours.entry(hour).or_default();
+                    hour_bucket.keyboard_total = hour_bucket.keyboard_total.saturating_add(1);
+                    let hour_entry = hour_bucket.keys.entry(usage).or_insert(0);
+                    *hour_entry = hour_entry.saturating_add(1);
+
                     let delta_ms = latest_at.saturating_sub(event.at.value());
                     let event_instant = now
                         .checked_sub(Duration::from_millis(delta_ms))
@@ -140,26 +161,27 @@ impl SharedState {
                 }
                 StatsControl::Mouse(button) => {
                     day.mouse_total = day.mouse_total.saturating_add(1);
-                    let counter = match button {
-                        MouseButton::Left => &mut day.mouse_buttons.left,
-                        MouseButton::Right => &mut day.mouse_buttons.right,
-                        MouseButton::Middle => &mut day.mouse_buttons.middle,
-                        MouseButton::Back => &mut day.mouse_buttons.back,
-                        MouseButton::Forward => &mut day.mouse_buttons.forward,
-                        MouseButton::Other(_) => &mut day.mouse_buttons.other,
-                    };
-                    *counter = counter.saturating_add(1);
+                    increment_mouse_button(&mut day.mouse_buttons, button);
+
+                    let hour_bucket = day.hours.entry(hour).or_default();
+                    hour_bucket.mouse_total = hour_bucket.mouse_total.saturating_add(1);
+                    increment_mouse_button(&mut hour_bucket.mouse_buttons, button);
                 }
             }
         }
         self.dirty = true;
     }
 
-    fn snapshot(&mut self, today: String) -> SettingsInputStatsSnapshot {
-        self.snapshot_at(today, Instant::now())
+    fn snapshot(&mut self, today: String, current_hour: u8) -> SettingsInputStatsSnapshot {
+        self.snapshot_at(today, current_hour, Instant::now())
     }
 
-    fn snapshot_at(&mut self, today: String, now: Instant) -> SettingsInputStatsSnapshot {
+    fn snapshot_at(
+        &mut self,
+        today: String,
+        current_hour: u8,
+        now: Instant,
+    ) -> SettingsInputStatsSnapshot {
         prune_old_key_times(&mut self.recent_key_times, now);
         let current_kps = count_within_window(&self.recent_key_times, now, KPS_WINDOW);
         let current_cpm = self.recent_key_times.len() as u32;
@@ -181,6 +203,22 @@ impl SharedState {
                 let total = lifetime_keys.entry(usage).or_insert(0);
                 *total = total.saturating_add(count);
             }
+            let hours = bucket
+                .hours
+                .iter()
+                .filter(|&(&hour, _)| hour <= 23)
+                .map(|(&hour, h)| {
+                    (
+                        hour,
+                        SettingsHourlyInputStats {
+                            keyboard_total: h.keyboard_total,
+                            mouse_total: h.mouse_total,
+                            keys: h.keys.clone(),
+                            mouse_buttons: SettingsMouseButtonCounts::from(h.mouse_buttons),
+                        },
+                    )
+                })
+                .collect();
             days.push(SettingsDailyInputStats {
                 date: date.clone(),
                 keyboard_total: bucket.keyboard_total,
@@ -188,6 +226,7 @@ impl SharedState {
                 keys: bucket.keys.clone(),
                 mouse_buttons,
                 peak_kps: bucket.peak_kps,
+                hours,
             });
         }
 
@@ -201,6 +240,7 @@ impl SharedState {
 
         SettingsInputStatsSnapshot {
             today,
+            current_hour: current_hour.min(23),
             days,
             lifetime_keyboard_total,
             lifetime_mouse_total,
@@ -212,6 +252,18 @@ impl SharedState {
             lifetime_peak_kps,
         }
     }
+}
+
+fn increment_mouse_button(buttons: &mut PersistedMouseButtons, button: MouseButton) {
+    let counter = match button {
+        MouseButton::Left => &mut buttons.left,
+        MouseButton::Right => &mut buttons.right,
+        MouseButton::Middle => &mut buttons.middle,
+        MouseButton::Back => &mut buttons.back,
+        MouseButton::Forward => &mut buttons.forward,
+        MouseButton::Other(_) => &mut buttons.other,
+    };
+    *counter = counter.saturating_add(1);
 }
 
 fn prune_old_key_times(recent: &mut VecDeque<Instant>, now: Instant) {
@@ -273,18 +325,20 @@ impl InputStatsService {
     }
 
     pub(crate) fn snapshot(&self) -> SettingsInputStatsSnapshot {
-        let today = local_calendar_date().format_ymd();
+        let now = local_calendar_date_and_hour();
+        let today = now.date.format_ymd();
         let (events, _) = self.subscription.drain();
         let mut guard = self
             .shared
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.apply_events(&events, &today);
-        guard.snapshot(today)
+        guard.apply_events(&events, &today, now.hour);
+        guard.snapshot(today, now.hour)
     }
 
     pub(crate) fn reset(&self) -> SettingsInputStatsSnapshot {
-        let today = local_calendar_date().format_ymd();
+        let now = local_calendar_date_and_hour();
+        let today = now.date.format_ymd();
         let _ = self.subscription.drain();
         let payload = {
             let mut guard = self
@@ -300,6 +354,7 @@ impl InputStatsService {
         let _ = persist_document(&self.path, &payload);
         SettingsInputStatsSnapshot {
             today,
+            current_hour: now.hour,
             ..SettingsInputStatsSnapshot::default()
         }
     }
@@ -328,8 +383,9 @@ fn run_worker(
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if !events.is_empty() {
-                let today = local_calendar_date().format_ymd();
-                guard.apply_events(&events, &today);
+                let now = local_calendar_date_and_hour();
+                let today = now.date.format_ymd();
+                guard.apply_events(&events, &today, now.hour);
             }
             let stopping = stop.load(Ordering::Acquire);
             if guard.dirty && (stopping || guard.last_flush.elapsed() >= FLUSH_INTERVAL) {
@@ -372,8 +428,9 @@ fn flush_now(path: &Path, subscription: &StatsSubscription, shared: &Mutex<Share
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !events.is_empty() {
-            let today = local_calendar_date().format_ymd();
-            guard.apply_events(&events, &today);
+            let now = local_calendar_date_and_hour();
+            let today = now.date.format_ymd();
+            guard.apply_events(&events, &today, now.hour);
         }
         if guard.dirty {
             guard.dirty = false;
@@ -438,6 +495,7 @@ mod tests {
                 },
             ],
             "2026-12-06",
+            22,
         );
         state.apply_events(
             &[
@@ -453,16 +511,44 @@ mod tests {
                 },
             ],
             "2026-12-07",
+            8,
         );
 
-        let snap = state.snapshot("2026-12-07".to_owned());
+        let snap = state.snapshot("2026-12-07".to_owned(), 8);
+        assert_eq!(snap.current_hour, 8);
         assert_eq!(snap.days.len(), 2);
+        assert_eq!(
+            snap.days[0].hours.get(&22).map(|h| h.keyboard_total),
+            Some(2)
+        );
+        assert_eq!(snap.days[0].hours.get(&22).map(|h| h.mouse_total), Some(1));
+        assert_eq!(
+            snap.days[1].hours.get(&8).map(|h| h.keyboard_total),
+            Some(1)
+        );
+        assert_eq!(snap.days[1].hours.get(&8).map(|h| h.mouse_total), Some(1));
         assert_eq!(snap.lifetime_keyboard_total, 3);
         assert_eq!(snap.lifetime_mouse_total, 2);
         assert_eq!(snap.lifetime_keys.get(&0x04), Some(&2));
         assert_eq!(snap.lifetime_keys.get(&0x2c), Some(&1));
         assert_eq!(snap.lifetime_mouse_buttons.left, 1);
         assert_eq!(snap.lifetime_mouse_buttons.right, 1);
+    }
+
+    #[test]
+    fn legacy_stats_file_without_hours_deserializes_cleanly() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join(INPUT_STATS_FILE_NAME);
+        fs::write(
+            &path,
+            r#"{"schema_version":1,"days":{"2026-12-06":{"keyboard_total":12,"mouse_total":4}}}"#,
+        )
+        .expect("write legacy");
+        let loaded = load_or_default(&path);
+        let day = loaded.days.get("2026-12-06").expect("day");
+        assert_eq!(day.keyboard_total, 12);
+        assert_eq!(day.mouse_total, 4);
+        assert!(day.hours.is_empty());
     }
 
     #[test]
@@ -547,21 +633,22 @@ mod tests {
                 at: MonotonicMillis::new(300),
             },
         ];
-        state.apply_events_at(&burst, "2026-12-08", t0 + Duration::from_millis(300));
-        let snap_now = state.snapshot_at("2026-12-08".to_owned(), t0 + Duration::from_millis(350));
+        state.apply_events_at(&burst, "2026-12-08", 10, t0 + Duration::from_millis(300));
+        let snap_now =
+            state.snapshot_at("2026-12-08".to_owned(), 10, t0 + Duration::from_millis(350));
         assert_eq!(snap_now.current_kps, 3);
         assert_eq!(snap_now.current_cpm, 3);
         assert_eq!(snap_now.today_peak_kps, 3);
         assert_eq!(snap_now.lifetime_peak_kps, 3);
 
         // After 2 seconds, KPS decays to 0 while CPM and peak remain 3.
-        let snap_2s = state.snapshot_at("2026-12-08".to_owned(), t0 + Duration::from_secs(2));
+        let snap_2s = state.snapshot_at("2026-12-08".to_owned(), 10, t0 + Duration::from_secs(2));
         assert_eq!(snap_2s.current_kps, 0);
         assert_eq!(snap_2s.current_cpm, 3);
         assert_eq!(snap_2s.today_peak_kps, 3);
 
         // After 61 seconds, CPM also decays to 0 while peak persists.
-        let snap_61s = state.snapshot_at("2026-12-08".to_owned(), t0 + Duration::from_secs(61));
+        let snap_61s = state.snapshot_at("2026-12-08".to_owned(), 10, t0 + Duration::from_secs(61));
         assert_eq!(snap_61s.current_kps, 0);
         assert_eq!(snap_61s.current_cpm, 0);
         assert_eq!(snap_61s.today_peak_kps, 3);

@@ -628,7 +628,8 @@
       "today": "Hoje",
       "last_7_days": "Últimos 7 dias",
       "last_30_days": "Últimos 30 dias",
-      "all_time": "Todo o período"
+      "all_time": "Todo o período",
+      "last_24_hours": "24h"
     },
     "selected_day": {
       "label": "Dia: %{date}",
@@ -648,7 +649,8 @@
       "total": "Total de entradas",
       "top_key": "Tecla mais usada",
       "active_days": "%{count} dias ativos",
-      "none": "Nenhum"
+      "none": "Nenhum",
+      "active_hours": "%{count} horas ativas"
     },
     "daily": {
       "title": "Atividade diária",
@@ -681,6 +683,54 @@
       "lifetime_peak": "Recorde geral",
       "kps_unit": "teclas / s",
       "cpm_unit": "teclas / min"
+    },
+    "selected_range": {
+      "label": "Período: %{start} – %{end}"
+    },
+    "calendar": {
+      "title": "Mapa de atividade diária",
+      "subtitle": "Entradas diárias nas últimas 53 semanas; expanda para comparar blocos anteriores na mesma escala de cores",
+      "shift_hint": "Shift+Clique para selecionar um intervalo de datas",
+      "segment_summary": "%{total} no total · %{keyboard} teclas · %{mouse} cliques",
+      "tooltip_day": "%{date} · %{total} no total (Teclado %{keyboard} · Mouse %{mouse})",
+      "tooltip_empty": "%{date} · Sem atividade",
+      "legend_less": "Menos",
+      "legend_more": "Mais",
+      "expand_earlier": "Mostrar períodos anteriores (+%{count})",
+      "collapse_earlier": "Ocultar períodos anteriores",
+      "weekdays": {
+        "mon": "Seg",
+        "wed": "Qua",
+        "fri": "Sex",
+        "sun": "Dom"
+      },
+      "months": {
+        "m1": "Jan",
+        "m2": "Fev",
+        "m3": "Mar",
+        "m4": "Abr",
+        "m5": "Mai",
+        "m6": "Jun",
+        "m7": "Jul",
+        "m8": "Ago",
+        "m9": "Set",
+        "m10": "Out",
+        "m11": "Nov",
+        "m12": "Dez"
+      }
+    },
+    "selected_hour": {
+      "label": "Hora: %{slot}"
+    },
+    "selected_hour_range": {
+      "label": "Horas: %{start} – %{end}"
+    },
+    "hourly": {
+      "title_today": "Hoje por hora",
+      "title_24h": "Últimas 24 horas por hora",
+      "hint": "Clique em uma hora para inspecionar; Shift+Clique para selecionar um intervalo",
+      "tooltip_hour": "%{date} %{hour}:00–%{hour}:59 · %{total} no total (Teclado %{keyboard} · Mouse %{mouse})",
+      "tooltip_empty": "%{date} %{hour}:00–%{hour}:59 · Sem atividade"
     }
   }
 }

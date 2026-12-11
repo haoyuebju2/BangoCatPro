@@ -628,7 +628,8 @@
       "today": "اليوم",
       "last_7_days": "آخر 7 أيام",
       "last_30_days": "آخر 30 يومًا",
-      "all_time": "كل الوقت"
+      "all_time": "كل الوقت",
+      "last_24_hours": "24 ساعة"
     },
     "selected_day": {
       "label": "اليوم: %{date}",
@@ -648,7 +649,8 @@
       "total": "إجمالي الإدخالات",
       "top_key": "المفتاح الأكثر استخدامًا",
       "active_days": "%{count} أيام نشطة",
-      "none": "لا يوجد"
+      "none": "لا يوجد",
+      "active_hours": "%{count} ساعة نشطة"
     },
     "daily": {
       "title": "النشاط اليومي",
@@ -681,6 +683,54 @@
       "lifetime_peak": "أعلى ذروة",
       "kps_unit": "مفتاح / ثانية",
       "cpm_unit": "مفتاح / دقيقة"
+    },
+    "selected_range": {
+      "label": "النطاق: %{start} – %{end}"
+    },
+    "calendar": {
+      "title": "خريطة النشاط اليومي",
+      "subtitle": "الإدخال اليومي خلال آخر 53 أسبوعًا؛ وسّع لمقارنة الفترات السابقة بنفس مقياس الألوان",
+      "shift_hint": "اضغط Shift مع النقر لتحديد نطاق تواريخ",
+      "segment_summary": "%{total} إجمالي · %{keyboard} لوحة مفاتيح · %{mouse} فأرة",
+      "tooltip_day": "%{date} · %{total} إجمالي (لوحة مفاتيح %{keyboard} · فأرة %{mouse})",
+      "tooltip_empty": "%{date} · لا يوجد نشاط",
+      "legend_less": "أقل",
+      "legend_more": "أكثر",
+      "expand_earlier": "عرض الفترات الأقدم (+%{count})",
+      "collapse_earlier": "إخفاء الفترات الأقدم",
+      "weekdays": {
+        "mon": "إثن",
+        "wed": "أرب",
+        "fri": "جمع",
+        "sun": "أحد"
+      },
+      "months": {
+        "m1": "ينا",
+        "m2": "فبر",
+        "m3": "مار",
+        "m4": "أبر",
+        "m5": "ماي",
+        "m6": "يون",
+        "m7": "يول",
+        "m8": "أغس",
+        "m9": "سبت",
+        "m10": "أكت",
+        "m11": "نوف",
+        "m12": "ديس"
+      }
+    },
+    "selected_hour": {
+      "label": "الساعة: %{slot}"
+    },
+    "selected_hour_range": {
+      "label": "الساعات: %{start} – %{end}"
+    },
+    "hourly": {
+      "title_today": "توزيع اليوم حسب الساعة",
+      "title_24h": "آخر 24 ساعة حسب الساعة",
+      "hint": "انقر على أي ساعة لعرض تفاصيلها؛ Shift+النقر لتحديد نطاق ساعات",
+      "tooltip_hour": "%{date} %{hour}:00–%{hour}:59 · %{total} إجمالي (لوحة مفاتيح %{keyboard} · فأرة %{mouse})",
+      "tooltip_empty": "%{date} %{hour}:00–%{hour}:59 · لا يوجد نشاط"
     }
   }
 }

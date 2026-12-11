@@ -12,7 +12,9 @@ mod installation;
 pub use installation::InstallationLayout;
 
 mod local_date;
-pub use local_date::{LocalCalendarDate, local_calendar_date};
+pub use local_date::{
+    LocalCalendarDate, LocalDateHour, local_calendar_date, local_calendar_date_and_hour,
+};
 
 mod model_source_picker;
 pub use model_source_picker::{ModelSourcePickerError, ModelSourcePickerOutcome};

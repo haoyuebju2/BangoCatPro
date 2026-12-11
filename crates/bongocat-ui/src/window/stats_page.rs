@@ -4,22 +4,132 @@
 
 use super::*;
 use bongocat_platform::LocalCalendarDate;
-use gpui_kit::component::{Sizable as _, tag::Tag};
+use gpui_kit::component::{Sizable as _, tag::Tag, tooltip::Tooltip};
 use gpui_kit::{AnyElement, assets::IconName};
+
+const CALENDAR_WEEKS: usize = 53;
+const MAX_CALENDAR_SEGMENTS: usize = 20;
+
+/// Selected single day or inclusive continuous date range (`YYYY-MM-DD`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct StatsDateSelection {
+    pub(crate) anchor: String,
+    pub(crate) start: String,
+    pub(crate) end: String,
+}
+
+impl StatsDateSelection {
+    pub(crate) fn single(date: String) -> Self {
+        Self {
+            anchor: date.clone(),
+            start: date.clone(),
+            end: date,
+        }
+    }
+
+    pub(crate) fn extend_to(&self, date: String) -> Self {
+        let (start, end) = if date <= self.anchor {
+            (date, self.anchor.clone())
+        } else {
+            (self.anchor.clone(), date)
+        };
+        Self {
+            anchor: self.anchor.clone(),
+            start,
+            end,
+        }
+    }
+
+    pub(crate) fn is_single(&self) -> bool {
+        self.start == self.end
+    }
+
+    pub(crate) fn contains(&self, date: &str) -> bool {
+        date >= self.start.as_str() && date <= self.end.as_str()
+    }
+}
+
+/// Selected single hour or inclusive continuous hour range (`(YYYY-MM-DD, 0..=23)`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct StatsHourSelection {
+    pub(crate) anchor: (String, u8),
+    pub(crate) start: (String, u8),
+    pub(crate) end: (String, u8),
+}
+
+impl StatsHourSelection {
+    pub(crate) fn single(date: String, hour: u8) -> Self {
+        let slot = (date, hour.min(23));
+        Self {
+            anchor: slot.clone(),
+            start: slot.clone(),
+            end: slot,
+        }
+    }
+
+    pub(crate) fn extend_to(&self, date: String, hour: u8) -> Self {
+        let slot = (date, hour.min(23));
+        let (start, end) = if slot <= self.anchor {
+            (slot, self.anchor.clone())
+        } else {
+            (self.anchor.clone(), slot)
+        };
+        Self {
+            anchor: self.anchor.clone(),
+            start,
+            end,
+        }
+    }
+
+    pub(crate) fn is_single(&self) -> bool {
+        self.start == self.end
+    }
+
+    pub(crate) fn contains(&self, date: &str, hour: u8) -> bool {
+        let cmp_start = (date, hour) >= (self.start.0.as_str(), self.start.1);
+        let cmp_end = (date, hour) <= (self.end.0.as_str(), self.end.1);
+        cmp_start && cmp_end
+    }
+}
+
+/// Active drill-down selection on the statistics page (either days or hours).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum StatsSelection {
+    Dates(StatsDateSelection),
+    Hours(StatsHourSelection),
+}
+
+impl StatsSelection {
+    fn as_dates(&self) -> Option<&StatsDateSelection> {
+        match self {
+            Self::Dates(selection) => Some(selection),
+            Self::Hours(_) => None,
+        }
+    }
+
+    fn as_hours(&self) -> Option<&StatsHourSelection> {
+        match self {
+            Self::Hours(selection) => Some(selection),
+            Self::Dates(_) => None,
+        }
+    }
+}
 
 /// Time window selected on the statistics page.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum StatsRange {
     #[default]
     Today,
+    Last24Hours,
     Last7Days,
     Last30Days,
     AllTime,
 }
 
 impl StatsRange {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::Today,
+        Self::Last24Hours,
         Self::Last7Days,
         Self::Last30Days,
         Self::AllTime,
@@ -28,6 +138,7 @@ impl StatsRange {
     const fn id(self) -> &'static str {
         match self {
             Self::Today => "stats-range-today",
+            Self::Last24Hours => "stats-range-24h",
             Self::Last7Days => "stats-range-7d",
             Self::Last30Days => "stats-range-30d",
             Self::AllTime => "stats-range-all",
@@ -37,17 +148,38 @@ impl StatsRange {
     const fn label_key(self) -> &'static str {
         match self {
             Self::Today => "stats.range.today",
+            Self::Last24Hours => "stats.range.last_24_hours",
             Self::Last7Days => "stats.range.last_7_days",
             Self::Last30Days => "stats.range.last_30_days",
             Self::AllTime => "stats.range.all_time",
         }
     }
 
+    const fn is_hourly(self) -> bool {
+        matches!(self, Self::Today | Self::Last24Hours)
+    }
+
     const fn chart_days(self) -> usize {
         match self {
-            Self::Today | Self::Last7Days => 7,
+            Self::Today | Self::Last24Hours | Self::Last7Days => 7,
             Self::Last30Days | Self::AllTime => 14,
         }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct HourlyBar {
+    date: String,
+    hour: u8,
+    keyboard: u64,
+    mouse: u64,
+    is_current: bool,
+    is_future: bool,
+}
+
+impl HourlyBar {
+    const fn total(&self) -> u64 {
+        self.keyboard.saturating_add(self.mouse)
     }
 }
 
@@ -70,10 +202,12 @@ struct AggregatedStats {
     keyboard_total: u64,
     mouse_total: u64,
     active_days: usize,
+    active_hours: usize,
     keys: BTreeMap<u16, u64>,
     mouse_buttons: SettingsMouseButtonCounts,
     top_keys: Vec<(u16, u64)>,
     daily_bars: Vec<DailyBar>,
+    hourly_bars: Vec<HourlyBar>,
 }
 
 impl AggregatedStats {
@@ -498,17 +632,18 @@ pub(super) fn content(
     let language = view.display_language();
     let locale = language.catalog_locale();
     let range = view.input_stats_range;
-    let selected_date = view.input_stats_selected_date.clone();
+    let selection = view.input_stats_selection.clone();
+    let calendar_expanded = view.input_stats_calendar_expanded;
     let reset_confirm_open = view.input_stats_reset_confirm_open;
     let stats_snapshot = view.input_stats.clone().unwrap_or_default();
-    let aggregated = aggregate_stats(&stats_snapshot, range, selected_date.as_deref());
+    let aggregated = aggregate_stats(&stats_snapshot, range, selection.as_ref());
     let has_any_lifetime =
         stats_snapshot.lifetime_keyboard_total > 0 || stats_snapshot.lifetime_mouse_total > 0;
     let view_handle = cx.entity();
 
     let mut range_bar = div().flex().flex_wrap().items_center().gap_1();
     for option in StatsRange::ALL {
-        let is_active = selected_date.is_none() && range == option;
+        let is_active = selection.is_none() && range == option;
         let handle = view_handle.clone();
         let button = Button::new(option.id())
             .small()
@@ -526,19 +661,64 @@ pub(super) fn content(
         range_bar = range_bar.child(button);
     }
 
-    if let Some(date) = selected_date.clone() {
+    if let Some(active_selection) = selection.as_ref() {
         let clear_handle = view_handle.clone();
-        range_bar = range_bar
-            .child(
-                Tag::info()
-                    .outline()
-                    .small()
-                    .child(bongocat_i18n::format_text(
+        let selection_label = match active_selection {
+            StatsSelection::Dates(date_sel) => {
+                if date_sel.is_single() {
+                    bongocat_i18n::format_text(
                         locale,
                         "stats.selected_day.label",
-                        &[("date", date)],
-                    )),
-            )
+                        &[("date", date_sel.start.clone())],
+                    )
+                } else {
+                    bongocat_i18n::format_text(
+                        locale,
+                        "stats.selected_range.label",
+                        &[
+                            ("start", date_sel.start.clone()),
+                            ("end", date_sel.end.clone()),
+                        ],
+                    )
+                }
+            }
+            StatsSelection::Hours(hour_sel) => {
+                if hour_sel.is_single() {
+                    let slot = format!("{} {:02}:00", hour_sel.start.0, hour_sel.start.1);
+                    bongocat_i18n::format_text(
+                        locale,
+                        "stats.selected_hour.label",
+                        &[("slot", slot)],
+                    )
+                } else if hour_sel.start.0 == hour_sel.end.0 {
+                    let start = format!("{:02}:00", hour_sel.start.1);
+                    let end = format!("{:02}:59", hour_sel.end.1);
+                    bongocat_i18n::format_text(
+                        locale,
+                        "stats.selected_hour_range.label",
+                        &[("start", start), ("end", end)],
+                    )
+                } else {
+                    let start = format!(
+                        "{} {:02}:00",
+                        short_month_day(&hour_sel.start.0),
+                        hour_sel.start.1
+                    );
+                    let end = format!(
+                        "{} {:02}:59",
+                        short_month_day(&hour_sel.end.0),
+                        hour_sel.end.1
+                    );
+                    bongocat_i18n::format_text(
+                        locale,
+                        "stats.selected_hour_range.label",
+                        &[("start", start), ("end", end)],
+                    )
+                }
+            }
+        };
+        range_bar = range_bar
+            .child(Tag::info().outline().small().child(selection_label))
             .child(
                 Button::new("stats-clear-selected-day")
                     .small()
@@ -662,11 +842,22 @@ pub(super) fn content(
         .child(summary_card(
             bongocat_i18n::text(locale, "stats.summary.total"),
             format_count(aggregated.total()),
-            bongocat_i18n::format_text(
-                locale,
-                "stats.summary.active_days",
-                &[("count", aggregated.active_days.to_string())],
-            ),
+            if matches!(selection, Some(StatsSelection::Hours(_)))
+                || range == StatsRange::Last24Hours
+                || (range == StatsRange::Today && aggregated.active_hours > 0)
+            {
+                bongocat_i18n::format_text(
+                    locale,
+                    "stats.summary.active_hours",
+                    &[("count", aggregated.active_hours.to_string())],
+                )
+            } else {
+                bongocat_i18n::format_text(
+                    locale,
+                    "stats.summary.active_days",
+                    &[("count", aggregated.active_days.to_string())],
+                )
+            },
             tokens,
         ))
         .child(summary_card(
@@ -706,14 +897,38 @@ pub(super) fn content(
             tokens,
         ));
 
-    let daily_section = render_daily_chart(
-        &aggregated.daily_bars,
-        selected_date.as_deref(),
-        &stats_snapshot.today,
-        view_handle,
-        locale,
-        tokens,
-    );
+    let daily_section: AnyElement = if range == StatsRange::AllTime {
+        render_calendar_heatmap(
+            &stats_snapshot,
+            selection.as_ref().and_then(StatsSelection::as_dates),
+            calendar_expanded,
+            view_handle,
+            locale,
+            tokens,
+            cx,
+        )
+        .into_any_element()
+    } else if range.is_hourly() {
+        render_hourly_chart(
+            &aggregated.hourly_bars,
+            range,
+            selection.as_ref().and_then(StatsSelection::as_hours),
+            view_handle,
+            locale,
+            tokens,
+        )
+        .into_any_element()
+    } else {
+        render_daily_chart(
+            &aggregated.daily_bars,
+            selection.as_ref().and_then(StatsSelection::as_dates),
+            &stats_snapshot.today,
+            view_handle,
+            locale,
+            tokens,
+        )
+        .into_any_element()
+    };
 
     let heatmap_section = render_keyboard_heatmap(&aggregated.keys, locale, tokens, cx);
 
@@ -796,9 +1011,227 @@ fn summary_card(
         })
 }
 
+fn render_hourly_chart(
+    bars: &[HourlyBar],
+    range: StatsRange,
+    selection: Option<&StatsHourSelection>,
+    view: Entity<SettingsView>,
+    locale: &'static str,
+    tokens: Tokens,
+) -> impl IntoElement {
+    let max_total = bars.iter().map(HourlyBar::total).max().unwrap_or(0);
+    let max_bar_height = 104.0_f32;
+    let keyboard_color = tokens.accent;
+    let mouse_color = tokens.accent.opacity(0.42);
+    let title_key = if range == StatsRange::Last24Hours {
+        "stats.hourly.title_24h"
+    } else {
+        "stats.hourly.title_today"
+    };
+
+    let header = div()
+        .w_full()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(tokens.text)
+                        .child(bongocat_i18n::text(locale, title_key)),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(tokens.muted)
+                        .child(bongocat_i18n::text(locale, "stats.hourly.hint")),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .text_xs()
+                .text_color(tokens.muted)
+                .child(legend_swatch(
+                    keyboard_color,
+                    bongocat_i18n::text(locale, "stats.daily.legend_keyboard"),
+                ))
+                .child(legend_swatch(
+                    mouse_color,
+                    bongocat_i18n::text(locale, "stats.daily.legend_mouse"),
+                )),
+        );
+
+    let mut columns = div().w_full().flex().items_end().gap(px(2.0)).pt_2();
+
+    for (index, bar) in bars.iter().enumerate() {
+        let total = bar.total();
+        let is_selected = selection.is_some_and(|sel| sel.contains(&bar.date, bar.hour));
+        let total_height = if max_total == 0 || total == 0 {
+            0.0_f32
+        } else {
+            ((total as f32 / max_total as f32) * max_bar_height).max(4.0)
+        };
+        let keyboard_height = if total == 0 {
+            0.0_f32
+        } else {
+            total_height * (bar.keyboard as f32 / total as f32)
+        };
+        let mouse_height = (total_height - keyboard_height).max(0.0);
+
+        let hour_two = format!("{:02}", bar.hour);
+        let tooltip_text: SharedString = if total > 0 {
+            bongocat_i18n::format_text(
+                locale,
+                "stats.hourly.tooltip_hour",
+                &[
+                    ("date", bar.date.clone()),
+                    ("hour", hour_two.clone()),
+                    ("total", format_count(total)),
+                    ("keyboard", format_count(bar.keyboard)),
+                    ("mouse", format_count(bar.mouse)),
+                ],
+            )
+            .into()
+        } else {
+            bongocat_i18n::format_text(
+                locale,
+                "stats.hourly.tooltip_empty",
+                &[("date", bar.date.clone()), ("hour", hour_two.clone())],
+            )
+            .into()
+        };
+
+        let stack =
+            div()
+                .w_full()
+                .h(px(max_bar_height))
+                .flex()
+                .flex_col()
+                .justify_end()
+                .items_center()
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(18.0))
+                        .rounded_t(px(3.0))
+                        .overflow_hidden()
+                        .flex()
+                        .flex_col()
+                        .justify_end()
+                        .when(mouse_height > 0.5, |el| {
+                            el.child(div().w_full().h(px(mouse_height)).bg(mouse_color))
+                        })
+                        .when(keyboard_height > 0.5, |el| {
+                            el.child(div().w_full().h(px(keyboard_height)).bg(keyboard_color))
+                        })
+                        .when(total == 0, |el| {
+                            el.child(div().w_full().h(px(2.0)).rounded_full().bg(
+                                if bar.is_future {
+                                    tokens.border.opacity(0.4)
+                                } else {
+                                    tokens.border
+                                },
+                            ))
+                        }),
+                );
+
+        let show_label = index % 2 == 0
+            || bar.is_current
+            || is_selected
+            || (range == StatsRange::Last24Hours && bar.hour == 0);
+        let label_text = if show_label { hour_two } else { String::new() };
+
+        let date_for_click = bar.date.clone();
+        let hour_for_click = bar.hour;
+        let view_for_click = view.clone();
+        let is_future = bar.is_future;
+
+        let mut col = div()
+            .id(("stats-hourly-bar", index))
+            .flex_1()
+            .min_w_0()
+            .py_1()
+            .rounded(px(5.0))
+            .border_1()
+            .border_color(if is_selected {
+                tokens.accent
+            } else {
+                tokens.canvas.opacity(0.0)
+            })
+            .bg(if is_selected {
+                tokens.accent.opacity(0.10)
+            } else {
+                tokens.canvas.opacity(0.0)
+            })
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_1()
+            .tooltip(move |window, cx| Tooltip::new(tooltip_text.clone()).build(window, cx))
+            .child(stack)
+            .child(
+                div()
+                    .h(px(14.0))
+                    .whitespace_nowrap()
+                    .text_xs()
+                    .text_color(if is_selected || bar.is_current {
+                        tokens.accent
+                    } else if is_future {
+                        tokens.muted.opacity(0.55)
+                    } else {
+                        tokens.muted
+                    })
+                    .when(is_selected || bar.is_current, |el| el.font_semibold())
+                    .child(label_text),
+            );
+
+        if !is_future {
+            col = col
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, move |event, _, cx| {
+                    let clicked_date = date_for_click.clone();
+                    let extend = event.modifiers.shift;
+                    view_for_click.update(cx, |view, cx| {
+                        view.select_input_stats_hour(clicked_date, hour_for_click, extend, cx);
+                    });
+                });
+        }
+
+        columns = columns.child(col);
+    }
+
+    div()
+        .w_full()
+        .p_4()
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(tokens.border)
+        .bg(tokens.canvas)
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(header)
+        .child(columns)
+}
+
+fn short_month_day(ymd: &str) -> &str {
+    ymd.get(5..10).unwrap_or(ymd)
+}
+
 fn render_daily_chart(
     bars: &[DailyBar],
-    selected_date: Option<&str>,
+    selection: Option<&StatsDateSelection>,
     today: &str,
     view: Entity<SettingsView>,
     locale: &'static str,
@@ -856,7 +1289,7 @@ fn render_daily_chart(
 
     for (index, bar) in bars.iter().enumerate() {
         let total = bar.total();
-        let is_selected = selected_date == Some(bar.date.as_str());
+        let is_selected = selection.is_some_and(|sel| sel.contains(&bar.date));
         let is_today = bar.date == today;
 
         let total_height = if max_total == 0 || total == 0 {
@@ -930,10 +1363,11 @@ fn render_daily_chart(
             .flex_col()
             .items_center()
             .gap_1()
-            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+            .on_mouse_down(MouseButton::Left, move |event, _, cx| {
                 let clicked = date_for_click.clone();
+                let extend = event.modifiers.shift;
                 view_for_click.update(cx, |view, cx| {
-                    view.toggle_input_stats_selected_date(clicked, cx);
+                    view.select_input_stats_date(clicked, extend, cx);
                 });
             })
             .child(
@@ -975,6 +1409,472 @@ fn render_daily_chart(
         .gap_2()
         .child(header)
         .child(columns)
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct CalendarDayCell {
+    ymd: String,
+    month: u8,
+    day: u8,
+    keyboard: u64,
+    mouse: u64,
+}
+
+impl CalendarDayCell {
+    const fn total(&self) -> u64 {
+        self.keyboard.saturating_add(self.mouse)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct CalendarHeatmapSegment {
+    start_ymd: String,
+    end_ymd: String,
+    keyboard_total: u64,
+    mouse_total: u64,
+    /// 53 weekly columns, each holding Monday (0) through Sunday (6).
+    /// Days beyond `end_ymd` in the latest week are `None`.
+    weeks: Vec<[Option<CalendarDayCell>; 7]>,
+    /// Month number (`1..=12`) anchored to the week column where that month label should render.
+    month_labels: Vec<Option<u8>>,
+}
+
+impl CalendarHeatmapSegment {
+    const fn total(&self) -> u64 {
+        self.keyboard_total.saturating_add(self.mouse_total)
+    }
+}
+
+fn build_calendar_segments(
+    anchor: LocalCalendarDate,
+    days: &[SettingsDailyInputStats],
+) -> (Vec<CalendarHeatmapSegment>, u64) {
+    let day_lookup: BTreeMap<&str, &SettingsDailyInputStats> =
+        days.iter().map(|day| (day.date.as_str(), day)).collect();
+    let max_day_total = days
+        .iter()
+        .map(SettingsDailyInputStats::total)
+        .max()
+        .unwrap_or(0);
+    let earliest_recorded = days
+        .iter()
+        .filter(|day| day.total() > 0)
+        .filter_map(|day| LocalCalendarDate::parse_ymd(&day.date))
+        .min();
+
+    let this_week_monday = anchor.add_days(-i32::from(anchor.weekday_mon0()));
+    let mut seg_start = this_week_monday.add_days(-((CALENDAR_WEEKS as i32 - 1) * 7));
+    let mut seg_end = anchor;
+    let mut segments = Vec::new();
+
+    for _ in 0..MAX_CALENDAR_SEGMENTS {
+        segments.push(build_one_calendar_segment(seg_start, seg_end, &day_lookup));
+        let Some(earliest) = earliest_recorded else {
+            break;
+        };
+        if earliest >= seg_start {
+            break;
+        }
+        seg_end = seg_start.previous_day();
+        seg_start = seg_end.add_days(-((CALENDAR_WEEKS as i32) * 7 - 1));
+    }
+
+    (segments, max_day_total)
+}
+
+fn build_one_calendar_segment(
+    start: LocalCalendarDate,
+    end: LocalCalendarDate,
+    day_lookup: &BTreeMap<&str, &SettingsDailyInputStats>,
+) -> CalendarHeatmapSegment {
+    let mut weeks = Vec::with_capacity(CALENDAR_WEEKS);
+    let mut keyboard_total = 0_u64;
+    let mut mouse_total = 0_u64;
+
+    for week in 0..CALENDAR_WEEKS {
+        let mut column: [Option<CalendarDayCell>; 7] = std::array::from_fn(|_| None);
+        for (dow, slot) in column.iter_mut().enumerate() {
+            let date = start.add_days((week * 7 + dow) as i32);
+            if date > end {
+                continue;
+            }
+            let ymd = date.format_ymd();
+            let (keyboard, mouse) = day_lookup
+                .get(ymd.as_str())
+                .map_or((0, 0), |bucket| (bucket.keyboard_total, bucket.mouse_total));
+            keyboard_total = keyboard_total.saturating_add(keyboard);
+            mouse_total = mouse_total.saturating_add(mouse);
+            *slot = Some(CalendarDayCell {
+                ymd,
+                month: date.month,
+                day: date.day,
+                keyboard,
+                mouse,
+            });
+        }
+        weeks.push(column);
+    }
+
+    let month_labels = compute_month_labels(start, &weeks);
+
+    CalendarHeatmapSegment {
+        start_ymd: start.format_ymd(),
+        end_ymd: end.format_ymd(),
+        keyboard_total,
+        mouse_total,
+        weeks,
+        month_labels,
+    }
+}
+
+fn compute_month_labels(
+    start: LocalCalendarDate,
+    weeks: &[[Option<CalendarDayCell>; 7]],
+) -> Vec<Option<u8>> {
+    let mut labels = vec![None; weeks.len()];
+    let mut last_labeled: Option<usize> = None;
+
+    let early_new_month = (1..=2).any(|col| {
+        weeks
+            .get(col)
+            .is_some_and(|week| week.iter().flatten().any(|cell| cell.day == 1))
+    });
+    if !early_new_month && !weeks.is_empty() {
+        labels[0] = Some(start.month);
+        last_labeled = Some(0);
+    }
+
+    for (col, week) in weeks.iter().enumerate().skip(1) {
+        if let Some(first_of_month) = week.iter().flatten().find(|cell| cell.day == 1)
+            && last_labeled.is_none_or(|prev| col >= prev + 3)
+        {
+            labels[col] = Some(first_of_month.month);
+            last_labeled = Some(col);
+        }
+    }
+
+    labels
+}
+
+fn calendar_heat_level(count: u64, max_count: u64) -> u8 {
+    if count == 0 || max_count == 0 {
+        return 0;
+    }
+    let intensity = heat_intensity(count, max_count);
+    if intensity <= 0.25 {
+        1
+    } else if intensity <= 0.50 {
+        2
+    } else if intensity <= 0.75 {
+        3
+    } else {
+        4
+    }
+}
+
+fn calendar_level_color(level: u8, empty_bg: Hsla, cyan: Hsla) -> Hsla {
+    match level {
+        0 => empty_bg,
+        1 => cyan.opacity(0.24),
+        2 => cyan.opacity(0.48),
+        3 => cyan.opacity(0.74),
+        _ => cyan,
+    }
+}
+
+fn month_label_key(month: u8) -> &'static str {
+    match month {
+        1 => "stats.calendar.months.m1",
+        2 => "stats.calendar.months.m2",
+        3 => "stats.calendar.months.m3",
+        4 => "stats.calendar.months.m4",
+        5 => "stats.calendar.months.m5",
+        6 => "stats.calendar.months.m6",
+        7 => "stats.calendar.months.m7",
+        8 => "stats.calendar.months.m8",
+        9 => "stats.calendar.months.m9",
+        10 => "stats.calendar.months.m10",
+        11 => "stats.calendar.months.m11",
+        _ => "stats.calendar.months.m12",
+    }
+}
+
+fn weekday_label_key(dow: usize) -> Option<&'static str> {
+    match dow {
+        0 => Some("stats.calendar.weekdays.mon"),
+        2 => Some("stats.calendar.weekdays.wed"),
+        4 => Some("stats.calendar.weekdays.fri"),
+        6 => Some("stats.calendar.weekdays.sun"),
+        _ => None,
+    }
+}
+
+fn render_calendar_heatmap(
+    snapshot: &SettingsInputStatsSnapshot,
+    selection: Option<&StatsDateSelection>,
+    expanded: bool,
+    view: Entity<SettingsView>,
+    locale: &'static str,
+    tokens: Tokens,
+    cx: &App,
+) -> impl IntoElement {
+    let anchor = LocalCalendarDate::parse_ymd(&snapshot.today)
+        .unwrap_or_else(bongocat_platform::local_calendar_date);
+    let (segments, max_day_total) = build_calendar_segments(anchor, &snapshot.days);
+    let empty_bg = cx.theme().secondary;
+    let cyan = cx.theme().cyan;
+    let visible_count = if expanded {
+        segments.len()
+    } else {
+        segments.len().min(1)
+    };
+    let hidden_segments = segments.len().saturating_sub(1);
+
+    let header = div()
+        .w_full()
+        .flex()
+        .flex_wrap()
+        .items_start()
+        .justify_between()
+        .gap_2()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(tokens.text)
+                        .child(bongocat_i18n::text(locale, "stats.calendar.title")),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(tokens.muted)
+                        .child(bongocat_i18n::text(locale, "stats.calendar.subtitle")),
+                ),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(tokens.muted)
+                .child(bongocat_i18n::text(locale, "stats.calendar.shift_hint")),
+        );
+
+    let mut body = div().w_full().flex().flex_col().gap_4();
+
+    for (seg_index, segment) in segments.iter().take(visible_count).enumerate() {
+        let summary_text = bongocat_i18n::format_text(
+            locale,
+            "stats.calendar.segment_summary",
+            &[
+                ("total", format_count(segment.total())),
+                ("keyboard", format_count(segment.keyboard_total)),
+                ("mouse", format_count(segment.mouse_total)),
+            ],
+        );
+
+        let segment_header = div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .items_baseline()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(tokens.text)
+                    .child(format!("{} – {}", segment.start_ymd, segment.end_ymd)),
+            )
+            .child(div().text_xs().text_color(tokens.muted).child(summary_text));
+
+        let mut month_row = div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .child(div().w(px(30.0)).flex_shrink_0());
+
+        for month in &segment.month_labels {
+            let mut slot = div().flex_1().min_w_0().h(px(14.0)).relative();
+            if let Some(month_num) = *month {
+                slot = slot.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .whitespace_nowrap()
+                        .text_xs()
+                        .text_color(tokens.muted)
+                        .child(bongocat_i18n::text(locale, month_label_key(month_num))),
+                );
+            }
+            month_row = month_row.child(slot);
+        }
+
+        let mut rows = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(month_row);
+
+        for dow in 0..7 {
+            let weekday_label = weekday_label_key(dow).map(|key| bongocat_i18n::text(locale, key));
+            let mut day_row = div().w_full().flex().items_center().gap(px(2.0)).child(
+                div()
+                    .w(px(30.0))
+                    .flex_shrink_0()
+                    .h(px(11.0))
+                    .pr_1()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .text_xs()
+                    .text_color(tokens.muted)
+                    .when_some(weekday_label, |el, label| el.child(label)),
+            );
+
+            for (week_idx, week) in segment.weeks.iter().enumerate() {
+                if let Some(cell) = &week[dow] {
+                    let total = cell.total();
+                    let level = calendar_heat_level(total, max_day_total);
+                    let is_selected = selection.is_some_and(|sel| sel.contains(&cell.ymd));
+                    let bg = calendar_level_color(level, empty_bg, cyan);
+                    let tooltip_text: SharedString = if total > 0 {
+                        bongocat_i18n::format_text(
+                            locale,
+                            "stats.calendar.tooltip_day",
+                            &[
+                                ("date", cell.ymd.clone()),
+                                ("total", format_count(total)),
+                                ("keyboard", format_count(cell.keyboard)),
+                                ("mouse", format_count(cell.mouse)),
+                            ],
+                        )
+                        .into()
+                    } else {
+                        bongocat_i18n::format_text(
+                            locale,
+                            "stats.calendar.tooltip_empty",
+                            &[("date", cell.ymd.clone())],
+                        )
+                        .into()
+                    };
+                    let date_for_click = cell.ymd.clone();
+                    let view_for_click = view.clone();
+                    let cell_uid = seg_index * (CALENDAR_WEEKS * 7) + week_idx * 7 + dow;
+
+                    let square = div()
+                        .id(("stats-cal-cell", cell_uid))
+                        .flex_1()
+                        .min_w(px(6.0))
+                        .h(px(11.0))
+                        .rounded(px(2.0))
+                        .bg(bg)
+                        .cursor_pointer()
+                        .when(is_selected, |el| el.border_1().border_color(tokens.text))
+                        .on_mouse_down(MouseButton::Left, move |event, _, cx| {
+                            let clicked = date_for_click.clone();
+                            let extend = event.modifiers.shift;
+                            view_for_click.update(cx, |view, cx| {
+                                view.select_input_stats_date(clicked, extend, cx);
+                            });
+                        })
+                        .tooltip(move |window, cx| {
+                            Tooltip::new(tooltip_text.clone()).build(window, cx)
+                        });
+                    day_row = day_row.child(square);
+                } else {
+                    day_row = day_row.child(div().flex_1().min_w(px(6.0)).h(px(11.0)));
+                }
+            }
+
+            rows = rows.child(day_row);
+        }
+
+        body = body.child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(segment_header)
+                .child(rows),
+        );
+    }
+
+    let mut legend = div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .text_xs()
+        .text_color(tokens.muted)
+        .child(bongocat_i18n::text(locale, "stats.calendar.legend_less"));
+    for level in 0..=4 {
+        legend = legend.child(
+            div()
+                .size(px(10.0))
+                .rounded(px(2.0))
+                .bg(calendar_level_color(level, empty_bg, cyan))
+                .when(level == 0, |el| {
+                    el.border_1().border_color(tokens.border.opacity(0.6))
+                }),
+        );
+    }
+    legend = legend.child(bongocat_i18n::text(locale, "stats.calendar.legend_more"));
+
+    let expand_control: AnyElement = if hidden_segments > 0 {
+        let toggle_handle = view;
+        let label = if expanded {
+            bongocat_i18n::text(locale, "stats.calendar.collapse_earlier").to_owned()
+        } else {
+            bongocat_i18n::format_text(
+                locale,
+                "stats.calendar.expand_earlier",
+                &[("count", hidden_segments.to_string())],
+            )
+        };
+        Button::new("stats-calendar-expand")
+            .small()
+            .ghost()
+            .label(label)
+            .on_click(move |_, _, cx| {
+                toggle_handle.update(cx, |view, cx| {
+                    view.toggle_input_stats_calendar_expanded(cx);
+                });
+            })
+            .into_any_element()
+    } else {
+        div().into_any_element()
+    };
+
+    let footer = div()
+        .w_full()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(expand_control)
+        .child(legend);
+
+    div()
+        .w_full()
+        .p_4()
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(tokens.border)
+        .bg(tokens.canvas)
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(header)
+        .child(body)
+        .child(footer)
 }
 
 fn render_keyboard_heatmap(
@@ -1278,7 +2178,7 @@ fn legend_swatch(color: Hsla, label: &'static str) -> impl IntoElement {
 fn aggregate_stats(
     snapshot: &SettingsInputStatsSnapshot,
     range: StatsRange,
-    selected_date: Option<&str>,
+    selection: Option<&StatsSelection>,
 ) -> AggregatedStats {
     let day_lookup: BTreeMap<&str, &SettingsDailyInputStats> = snapshot
         .days
@@ -1288,6 +2188,7 @@ fn aggregate_stats(
 
     let anchor = LocalCalendarDate::parse_ymd(&snapshot.today)
         .unwrap_or_else(bongocat_platform::local_calendar_date);
+    let current_hour = snapshot.current_hour.min(23);
 
     let chart_dates = anchor.trailing_days(range.chart_days());
     let daily_bars = chart_dates
@@ -1307,21 +2208,32 @@ fn aggregate_stats(
         })
         .collect::<Vec<_>>();
 
+    let hourly_bars = build_hourly_bars(anchor, current_hour, range, &day_lookup);
+
     let mut result = AggregatedStats {
         daily_bars,
+        hourly_bars,
         ..AggregatedStats::default()
     };
 
-    if let Some(date) = selected_date {
-        if let Some(day) = day_lookup.get(date) {
-            result.keyboard_total = day.keyboard_total;
-            result.mouse_total = day.mouse_total;
-            result.active_days = usize::from(day.total() > 0);
-            result.keys = day.keys.clone();
-            result.mouse_buttons = day.mouse_buttons;
+    match selection {
+        Some(StatsSelection::Dates(date_sel)) => {
+            for day in &snapshot.days {
+                if date_sel.contains(&day.date) {
+                    accumulate_day(&mut result, day);
+                }
+            }
         }
-    } else {
-        match range {
+        Some(StatsSelection::Hours(hour_sel)) => {
+            for day in &snapshot.days {
+                for (&hour, bucket) in &day.hours {
+                    if hour_sel.contains(&day.date, hour) {
+                        accumulate_hour(&mut result, bucket);
+                    }
+                }
+            }
+        }
+        None => match range {
             StatsRange::AllTime => {
                 result.keyboard_total = snapshot.lifetime_keyboard_total;
                 result.mouse_total = snapshot.lifetime_mouse_total;
@@ -1329,31 +2241,44 @@ fn aggregate_stats(
                 result.keys = snapshot.lifetime_keys.clone();
                 result.mouse_buttons = snapshot.lifetime_mouse_buttons;
             }
-            StatsRange::Today | StatsRange::Last7Days | StatsRange::Last30Days => {
+            StatsRange::Today => {
+                let today_ymd = anchor.format_ymd();
+                if let Some(day) = day_lookup.get(today_ymd.as_str()) {
+                    accumulate_day(&mut result, day);
+                    result.active_hours = day.hours.values().filter(|h| h.total() > 0).count();
+                }
+            }
+            StatsRange::Last24Hours => {
+                let slots: Vec<(String, u8)> = result
+                    .hourly_bars
+                    .iter()
+                    .map(|bar| (bar.date.clone(), bar.hour))
+                    .collect();
+                for (date, hour) in slots {
+                    if let Some(bucket) = day_lookup
+                        .get(date.as_str())
+                        .and_then(|day| day.hours.get(&hour))
+                    {
+                        accumulate_hour(&mut result, bucket);
+                    }
+                }
+            }
+            StatsRange::Last7Days | StatsRange::Last30Days => {
                 let span = match range {
-                    StatsRange::Today => 1,
                     StatsRange::Last7Days => 7,
                     StatsRange::Last30Days => 30,
-                    StatsRange::AllTime => unreachable!(),
+                    StatsRange::Today | StatsRange::Last24Hours | StatsRange::AllTime => {
+                        unreachable!()
+                    }
                 };
                 for date in anchor.trailing_days(span) {
                     let ymd = date.format_ymd();
                     if let Some(day) = day_lookup.get(ymd.as_str()) {
-                        result.keyboard_total =
-                            result.keyboard_total.saturating_add(day.keyboard_total);
-                        result.mouse_total = result.mouse_total.saturating_add(day.mouse_total);
-                        if day.total() > 0 {
-                            result.active_days += 1;
-                        }
-                        result.mouse_buttons.add_assign(day.mouse_buttons);
-                        for (&usage, &count) in &day.keys {
-                            let entry = result.keys.entry(usage).or_insert(0);
-                            *entry = entry.saturating_add(count);
-                        }
+                        accumulate_day(&mut result, day);
                     }
                 }
             }
-        }
+        },
     }
 
     let mut ranked = result
@@ -1365,6 +2290,93 @@ fn aggregate_stats(
     ranked.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
     result.top_keys = ranked;
     result
+}
+
+fn build_hourly_bars(
+    anchor: LocalCalendarDate,
+    current_hour: u8,
+    range: StatsRange,
+    day_lookup: &BTreeMap<&str, &SettingsDailyInputStats>,
+) -> Vec<HourlyBar> {
+    let today_ymd = anchor.format_ymd();
+    let mut bars = Vec::with_capacity(24);
+    match range {
+        StatsRange::Today => {
+            let today_hours = day_lookup.get(today_ymd.as_str()).map(|day| &day.hours);
+            for hour in 0..24_u8 {
+                let (keyboard, mouse) = today_hours
+                    .and_then(|hours| hours.get(&hour))
+                    .map_or((0, 0), |bucket| (bucket.keyboard_total, bucket.mouse_total));
+                bars.push(HourlyBar {
+                    date: today_ymd.clone(),
+                    hour,
+                    keyboard,
+                    mouse,
+                    is_current: hour == current_hour,
+                    is_future: hour > current_hour,
+                });
+            }
+        }
+        StatsRange::Last24Hours => {
+            let yesterday_ymd = anchor.previous_day().format_ymd();
+            let yesterday_hours = day_lookup.get(yesterday_ymd.as_str()).map(|day| &day.hours);
+            let today_hours = day_lookup.get(today_ymd.as_str()).map(|day| &day.hours);
+            for hour in (current_hour + 1)..24_u8 {
+                let (keyboard, mouse) = yesterday_hours
+                    .and_then(|hours| hours.get(&hour))
+                    .map_or((0, 0), |bucket| (bucket.keyboard_total, bucket.mouse_total));
+                bars.push(HourlyBar {
+                    date: yesterday_ymd.clone(),
+                    hour,
+                    keyboard,
+                    mouse,
+                    is_current: false,
+                    is_future: false,
+                });
+            }
+            for hour in 0..=current_hour {
+                let (keyboard, mouse) = today_hours
+                    .and_then(|hours| hours.get(&hour))
+                    .map_or((0, 0), |bucket| (bucket.keyboard_total, bucket.mouse_total));
+                bars.push(HourlyBar {
+                    date: today_ymd.clone(),
+                    hour,
+                    keyboard,
+                    mouse,
+                    is_current: hour == current_hour,
+                    is_future: false,
+                });
+            }
+        }
+        StatsRange::Last7Days | StatsRange::Last30Days | StatsRange::AllTime => {}
+    }
+    bars
+}
+
+fn accumulate_hour(result: &mut AggregatedStats, hour: &SettingsHourlyInputStats) {
+    result.keyboard_total = result.keyboard_total.saturating_add(hour.keyboard_total);
+    result.mouse_total = result.mouse_total.saturating_add(hour.mouse_total);
+    if hour.total() > 0 {
+        result.active_hours += 1;
+    }
+    result.mouse_buttons.add_assign(hour.mouse_buttons);
+    for (&usage, &count) in &hour.keys {
+        let entry = result.keys.entry(usage).or_insert(0);
+        *entry = entry.saturating_add(count);
+    }
+}
+
+fn accumulate_day(result: &mut AggregatedStats, day: &SettingsDailyInputStats) {
+    result.keyboard_total = result.keyboard_total.saturating_add(day.keyboard_total);
+    result.mouse_total = result.mouse_total.saturating_add(day.mouse_total);
+    if day.total() > 0 {
+        result.active_days += 1;
+    }
+    result.mouse_buttons.add_assign(day.mouse_buttons);
+    for (&usage, &count) in &day.keys {
+        let entry = result.keys.entry(usage).or_insert(0);
+        *entry = entry.saturating_add(count);
+    }
 }
 
 fn heat_intensity(count: u64, max_count: u64) -> f32 {
@@ -1531,8 +2543,37 @@ mod tests {
         lifetime_keys.insert(0x04, 15);
         lifetime_keys.insert(0x2c, 20);
 
+        let mut day1_hours = BTreeMap::new();
+        day1_hours.insert(
+            22,
+            SettingsHourlyInputStats {
+                keyboard_total: 10,
+                mouse_total: 4,
+                keys: day1_keys.clone(),
+                mouse_buttons: SettingsMouseButtonCounts {
+                    left: 4,
+                    ..Default::default()
+                },
+            },
+        );
+        let mut day2_hours = BTreeMap::new();
+        day2_hours.insert(
+            8,
+            SettingsHourlyInputStats {
+                keyboard_total: 25,
+                mouse_total: 6,
+                keys: day2_keys.clone(),
+                mouse_buttons: SettingsMouseButtonCounts {
+                    left: 5,
+                    right: 1,
+                    ..Default::default()
+                },
+            },
+        );
+
         let snap = SettingsInputStatsSnapshot {
             today: "2026-12-07".to_owned(),
+            current_hour: 8,
             days: vec![
                 SettingsDailyInputStats {
                     date: "2026-12-06".to_owned(),
@@ -1544,6 +2585,7 @@ mod tests {
                         ..Default::default()
                     },
                     peak_kps: 4,
+                    hours: day1_hours,
                 },
                 SettingsDailyInputStats {
                     date: "2026-12-07".to_owned(),
@@ -1556,6 +2598,7 @@ mod tests {
                         ..Default::default()
                     },
                     peak_kps: 7,
+                    hours: day2_hours,
                 },
             ],
             lifetime_keyboard_total: 35,
@@ -1576,6 +2619,28 @@ mod tests {
         assert_eq!(today.keyboard_total, 25);
         assert_eq!(today.mouse_total, 6);
         assert_eq!(today.top_keys[0], (0x2c, 20));
+        assert_eq!(today.hourly_bars.len(), 24);
+        assert_eq!(today.hourly_bars[8].keyboard, 25);
+        assert!(today.hourly_bars[8].is_current);
+        assert!(today.hourly_bars[9].is_future);
+
+        let last_24h = aggregate_stats(&snap, StatsRange::Last24Hours, None);
+        assert_eq!(last_24h.hourly_bars.len(), 24);
+        assert_eq!(last_24h.hourly_bars[0].date, "2026-12-06");
+        assert_eq!(last_24h.hourly_bars[0].hour, 9);
+        assert_eq!(last_24h.hourly_bars[23].date, "2026-12-07");
+        assert_eq!(last_24h.hourly_bars[23].hour, 8);
+        assert!(last_24h.hourly_bars[23].is_current);
+        assert_eq!(last_24h.keyboard_total, 35);
+        assert_eq!(last_24h.mouse_total, 10);
+        assert_eq!(last_24h.active_hours, 2);
+
+        let hour_sel =
+            StatsSelection::Hours(StatsHourSelection::single("2026-12-06".to_owned(), 22));
+        let picked_hour = aggregate_stats(&snap, StatsRange::Last24Hours, Some(&hour_sel));
+        assert_eq!(picked_hour.keyboard_total, 10);
+        assert_eq!(picked_hour.mouse_total, 4);
+        assert_eq!(picked_hour.active_hours, 1);
 
         let week = aggregate_stats(&snap, StatsRange::Last7Days, None);
         assert_eq!(week.keyboard_total, 35);
@@ -1583,10 +2648,63 @@ mod tests {
         assert_eq!(week.active_days, 2);
         assert_eq!(week.daily_bars.len(), 7);
 
-        let picked = aggregate_stats(&snap, StatsRange::Last7Days, Some("2026-12-06"));
+        let picked = aggregate_stats(
+            &snap,
+            StatsRange::Last7Days,
+            Some(&StatsSelection::Dates(StatsDateSelection::single(
+                "2026-12-06".to_owned(),
+            ))),
+        );
         assert_eq!(picked.keyboard_total, 10);
         assert_eq!(picked.mouse_total, 4);
         assert_eq!(picked.top_keys[0], (0x04, 10));
+
+        let range_sel = StatsSelection::Dates(
+            StatsDateSelection::single("2026-12-06".to_owned()).extend_to("2026-12-07".to_owned()),
+        );
+        let picked_range = aggregate_stats(&snap, StatsRange::AllTime, Some(&range_sel));
+        assert_eq!(picked_range.keyboard_total, 35);
+        assert_eq!(picked_range.mouse_total, 10);
+        assert_eq!(picked_range.active_days, 2);
+    }
+
+    #[test]
+    fn calendar_segments_align_53_weeks_and_expand_older_history() {
+        let anchor = LocalCalendarDate::new(2026, 12, 11);
+        let days = vec![
+            SettingsDailyInputStats {
+                date: "2025-08-01".to_owned(),
+                keyboard_total: 100,
+                mouse_total: 20,
+                ..Default::default()
+            },
+            SettingsDailyInputStats {
+                date: "2026-12-11".to_owned(),
+                keyboard_total: 500,
+                mouse_total: 50,
+                ..Default::default()
+            },
+        ];
+
+        let (segments, max_total) = build_calendar_segments(anchor, &days);
+        assert_eq!(max_total, 550);
+        assert_eq!(segments.len(), 2);
+        assert_eq!(segments[0].start_ymd, "2025-12-08");
+        assert_eq!(segments[0].end_ymd, "2026-12-11");
+        assert_eq!(segments[0].weeks.len(), CALENDAR_WEEKS);
+        // 2026-12-11 is Friday (index 4); Saturday (5) and Sunday (6) are future empty slots.
+        assert!(segments[0].weeks[52][4].is_some());
+        assert!(segments[0].weeks[52][5].is_none());
+        assert!(segments[0].weeks[52][6].is_none());
+        assert_eq!(segments[0].keyboard_total, 500);
+        assert_eq!(segments[0].mouse_total, 50);
+        // Second segment covers the previous 53 full weeks ending Sunday 2025-12-07.
+        assert_eq!(segments[1].end_ymd, "2025-12-07");
+        assert_eq!(segments[1].keyboard_total, 100);
+        assert_eq!(segments[1].mouse_total, 20);
+        // Month labels include 12月 at col 0 and 1月 at col 3.
+        assert_eq!(segments[0].month_labels[0], Some(12));
+        assert_eq!(segments[0].month_labels[3], Some(1));
     }
 
     #[test]
@@ -1624,8 +2742,24 @@ mod tests {
         let mut keys = BTreeMap::new();
         keys.insert(0x04, 42);
         keys.insert(0x2c, 128);
+        let mut hours = BTreeMap::new();
+        hours.insert(
+            9,
+            SettingsHourlyInputStats {
+                keyboard_total: 170,
+                mouse_total: 35,
+                keys: keys.clone(),
+                mouse_buttons: SettingsMouseButtonCounts {
+                    left: 25,
+                    right: 8,
+                    middle: 2,
+                    ..Default::default()
+                },
+            },
+        );
         let stats = SettingsInputStatsSnapshot {
             today: "2026-12-07".to_owned(),
+            current_hour: 9,
             days: vec![SettingsDailyInputStats {
                 date: "2026-12-07".to_owned(),
                 keyboard_total: 170,
@@ -1638,6 +2772,7 @@ mod tests {
                     ..Default::default()
                 },
                 peak_kps: 8,
+                hours,
             }],
             lifetime_keyboard_total: 170,
             lifetime_mouse_total: 35,
@@ -1679,18 +2814,61 @@ mod tests {
 
         visual.update(|_, cx| {
             view.update(cx, |view, cx| {
-                view.set_input_stats_range(StatsRange::Last7Days, cx);
-                assert_eq!(view.input_stats_range, StatsRange::Last7Days);
-                assert_eq!(view.input_stats_selected_date, None);
-
-                view.toggle_input_stats_selected_date("2026-12-07".to_owned(), cx);
+                // Today starts in hourly mode; selecting & Shift-extending hours works.
+                view.select_input_stats_hour("2026-12-07".to_owned(), 9, false, cx);
                 assert_eq!(
-                    view.input_stats_selected_date.as_deref(),
-                    Some("2026-12-07")
+                    view.input_stats_selection,
+                    Some(StatsSelection::Hours(StatsHourSelection::single(
+                        "2026-12-07".to_owned(),
+                        9,
+                    )))
+                );
+                view.select_input_stats_hour("2026-12-07".to_owned(), 7, true, cx);
+                assert_eq!(
+                    view.input_stats_selection,
+                    Some(StatsSelection::Hours(StatsHourSelection {
+                        anchor: ("2026-12-07".to_owned(), 9),
+                        start: ("2026-12-07".to_owned(), 7),
+                        end: ("2026-12-07".to_owned(), 9),
+                    }))
                 );
 
-                view.toggle_input_stats_selected_date("2026-12-07".to_owned(), cx);
-                assert_eq!(view.input_stats_selected_date, None);
+                // Switching to 24h clears selection and renders rolling hourly chart.
+                view.set_input_stats_range(StatsRange::Last24Hours, cx);
+                assert_eq!(view.input_stats_range, StatsRange::Last24Hours);
+                assert_eq!(view.input_stats_selection, None);
+
+                view.set_input_stats_range(StatsRange::Last7Days, cx);
+                assert_eq!(view.input_stats_range, StatsRange::Last7Days);
+                assert_eq!(view.input_stats_selection, None);
+
+                view.select_input_stats_date("2026-12-07".to_owned(), false, cx);
+                assert_eq!(
+                    view.input_stats_selection,
+                    Some(StatsSelection::Dates(StatsDateSelection::single(
+                        "2026-12-07".to_owned()
+                    )))
+                );
+
+                // Shift+click extends into a continuous range.
+                view.select_input_stats_date("2026-12-05".to_owned(), true, cx);
+                assert_eq!(
+                    view.input_stats_selection,
+                    Some(StatsSelection::Dates(StatsDateSelection {
+                        anchor: "2026-12-07".to_owned(),
+                        start: "2026-12-05".to_owned(),
+                        end: "2026-12-07".to_owned(),
+                    }))
+                );
+
+                // Clicking a single day and clicking again toggles it off.
+                view.select_input_stats_date("2026-12-07".to_owned(), false, cx);
+                view.select_input_stats_date("2026-12-07".to_owned(), false, cx);
+                assert_eq!(view.input_stats_selection, None);
+
+                // Switching to AllTime renders the 53-week calendar heatmap without error.
+                view.set_input_stats_range(StatsRange::AllTime, cx);
+                assert_eq!(view.input_stats_range, StatsRange::AllTime);
             });
         });
         visual.run_until_parked();

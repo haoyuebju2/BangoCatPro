@@ -7,17 +7,18 @@
 use crate::{
     ModifierKey, SettingsBuildInfo, SettingsClient, SettingsCursorSettings,
     SettingsDailyInputStats, SettingsError, SettingsErrorCode, SettingsGamepadAutoSwitch,
-    SettingsGamepadAxisSettings, SettingsInputStatsSnapshot, SettingsKeyDisplayStyle,
-    SettingsLanguage, SettingsLogLevel, SettingsLogging, SettingsModelAvailability,
-    SettingsModelBehavior, SettingsModelBehaviorBinding, SettingsModelBehaviorName,
-    SettingsModelDiagnostic, SettingsModelEntry, SettingsModelImportMonitor,
-    SettingsModelImportOperation, SettingsModelImportRequest, SettingsModelKey, SettingsModelMode,
-    SettingsModelOrigin, SettingsModelSettings, SettingsModelSourceCandidate,
-    SettingsModelSourceContent, SettingsMouseButtonCounts, SettingsMverMode, SettingsOperationId,
-    SettingsOverlay, SettingsRandomBehavior, SettingsRandomBehaviorMode, SettingsRuntimeErrorCode,
-    SettingsShortcutBinding, SettingsShortcuts, SettingsSnapshot, SettingsStartupItemState,
-    SettingsStartupItemStatus, SettingsStartupItemUnsupportedReason, SettingsTheme,
-    SettingsWindowPlacement, SettingsWindowState,
+    SettingsGamepadAxisSettings, SettingsHourlyInputStats, SettingsInputStatsSnapshot,
+    SettingsKeyDisplayStyle, SettingsLanguage, SettingsLogLevel, SettingsLogging,
+    SettingsModelAvailability, SettingsModelBehavior, SettingsModelBehaviorBinding,
+    SettingsModelBehaviorName, SettingsModelDiagnostic, SettingsModelEntry,
+    SettingsModelImportMonitor, SettingsModelImportOperation, SettingsModelImportRequest,
+    SettingsModelKey, SettingsModelMode, SettingsModelOrigin, SettingsModelSettings,
+    SettingsModelSourceCandidate, SettingsModelSourceContent, SettingsMouseButtonCounts,
+    SettingsMverMode, SettingsOperationId, SettingsOverlay, SettingsRandomBehavior,
+    SettingsRandomBehaviorMode, SettingsRuntimeErrorCode, SettingsShortcutBinding,
+    SettingsShortcuts, SettingsSnapshot, SettingsStartupItemState, SettingsStartupItemStatus,
+    SettingsStartupItemUnsupportedReason, SettingsTheme, SettingsWindowPlacement,
+    SettingsWindowState,
 };
 use bongocat_config::ShortcutChord;
 use bongocat_platform::{
@@ -101,7 +102,7 @@ mod shortcuts;
 mod shortcuts_page;
 mod smoke;
 mod stats_page;
-use stats_page::StatsRange;
+use stats_page::{StatsDateSelection, StatsHourSelection, StatsRange, StatsSelection};
 mod view_state;
 #[cfg(target_os = "windows")]
 mod window_mode;
@@ -271,7 +272,8 @@ pub struct SettingsView {
     pub(crate) about_copy_success_pending: bool,
     pub(crate) input_stats: Option<SettingsInputStatsSnapshot>,
     pub(crate) input_stats_range: StatsRange,
-    pub(crate) input_stats_selected_date: Option<String>,
+    pub(crate) input_stats_selection: Option<StatsSelection>,
+    pub(crate) input_stats_calendar_expanded: bool,
     pub(crate) input_stats_reset_confirm_open: bool,
     pub(crate) input_stats_reset_success_pending: bool,
     pub(crate) model_import: ModelImportDraft,

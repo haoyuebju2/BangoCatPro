@@ -628,7 +628,8 @@
       "today": "오늘",
       "last_7_days": "최근 7일",
       "last_30_days": "최근 30일",
-      "all_time": "전체 누적"
+      "all_time": "전체 누적",
+      "last_24_hours": "24시간"
     },
     "selected_day": {
       "label": "날짜: %{date}",
@@ -648,7 +649,8 @@
       "total": "총 입력 수",
       "top_key": "가장 많이 누른 키",
       "active_days": "%{count}일 기록됨",
-      "none": "없음"
+      "none": "없음",
+      "active_hours": "활성 %{count}시간"
     },
     "daily": {
       "title": "일별 누적 추이",
@@ -681,6 +683,54 @@
       "lifetime_peak": "역대 최고 속도",
       "kps_unit": "키 / 초",
       "cpm_unit": "키 / 분"
+    },
+    "selected_range": {
+      "label": "기간: %{start} – %{end}"
+    },
+    "calendar": {
+      "title": "일일 활동 히트맵",
+      "subtitle": "최근 53주의 일일 입력량이며, 펼치면 이전 53주 구간을 같은 색상 기준으로 비교할 수 있습니다",
+      "shift_hint": "Shift+클릭으로 연속 날짜 선택",
+      "segment_summary": "총 %{total}회 · 키보드 %{keyboard}회 · 마우스 %{mouse}회",
+      "tooltip_day": "%{date} · 총 %{total}회 (키보드 %{keyboard} · 마우스 %{mouse})",
+      "tooltip_empty": "%{date} · 기록 없음",
+      "legend_less": "적음",
+      "legend_more": "많음",
+      "expand_earlier": "이전 구간 펼치기 (+%{count})",
+      "collapse_earlier": "이전 구간 접기",
+      "weekdays": {
+        "mon": "월",
+        "wed": "수",
+        "fri": "금",
+        "sun": "일"
+      },
+      "months": {
+        "m1": "1월",
+        "m2": "2월",
+        "m3": "3월",
+        "m4": "4월",
+        "m5": "5월",
+        "m6": "6월",
+        "m7": "7월",
+        "m8": "8월",
+        "m9": "9월",
+        "m10": "10월",
+        "m11": "11월",
+        "m12": "12월"
+      }
+    },
+    "selected_hour": {
+      "label": "시간대: %{slot}"
+    },
+    "selected_hour_range": {
+      "label": "시간대: %{start} – %{end}"
+    },
+    "hourly": {
+      "title_today": "오늘 시간별 추이",
+      "title_24h": "최근 24시간 시간별 추이",
+      "hint": "시간 막대를 클릭해 해당 시간 분포를 보고, Shift+클릭으로 연속 시간대를 선택합니다",
+      "tooltip_hour": "%{date} %{hour}:00–%{hour}:59 · 총 %{total}회 (키보드 %{keyboard} · 마우스 %{mouse})",
+      "tooltip_empty": "%{date} %{hour}:00–%{hour}:59 · 기록 없음"
     }
   }
 }
