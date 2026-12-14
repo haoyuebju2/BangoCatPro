@@ -635,6 +635,7 @@ pub(super) fn content(
     let range = view.input_stats_range;
     let selection = view.input_stats_selection.clone();
     let calendar_expanded = view.input_stats_calendar_expanded;
+    let calendar_width = view.input_stats_calendar_width;
     let reset_confirm_open = view.input_stats_reset_confirm_open;
     let stats_snapshot = view.input_stats.clone().unwrap_or_default();
     let aggregated = aggregate_stats(&stats_snapshot, range, selection.as_ref());
@@ -903,6 +904,7 @@ pub(super) fn content(
             &stats_snapshot,
             selection.as_ref().and_then(StatsSelection::as_dates),
             calendar_expanded,
+            calendar_width,
             viewport_width,
             view_handle,
             locale,
@@ -1611,17 +1613,41 @@ fn weekday_label_key(dow: usize) -> Option<&'static str> {
     }
 }
 
-fn calendar_cell_metrics(viewport_width: f32) -> (f32, f32) {
-    // Sidebar (220) + page padding & scrollbar (~64) + card padding (34) + weekday column (34).
-    const CHROME_WIDTH: f32 = 352.0;
-    let available = (viewport_width - CHROME_WIDTH).max(0.0);
-    let gap = if available >= 700.0 { 3.0 } else { 2.0 };
-    let raw_size =
-        ((available - gap * (CALENDAR_WEEKS as f32 - 1.0)) / CALENDAR_WEEKS as f32).floor();
-    // Always render exact N×N squares: floor at 9px (horizontally scrollable on narrow windows)
-    // and cap at 14px so wide/maximized screens keep crisp contribution-grid proportions.
-    let cell_size = raw_size.clamp(9.0, 14.0);
-    (cell_size, gap)
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CalendarGridMetrics {
+    cell_size: f32,
+    gap: f32,
+    needs_scroll: bool,
+}
+
+const CALENDAR_WEEKDAY_COL_WIDTH: f32 = 28.0;
+const CALENDAR_WEEKDAY_COL_GAP: f32 = 4.0;
+
+fn calendar_cell_metrics(card_inner_width: f32) -> CalendarGridMetrics {
+    let grid_width =
+        (card_inner_width - CALENDAR_WEEKDAY_COL_WIDTH - CALENDAR_WEEKDAY_COL_GAP).max(0.0);
+    let gap = if grid_width >= 1000.0 {
+        4.0
+    } else if grid_width >= 650.0 {
+        3.0
+    } else {
+        2.0
+    };
+    let raw_size = (grid_width - gap * (CALENDAR_WEEKS as f32 - 1.0)) / CALENDAR_WEEKS as f32;
+    if raw_size < 9.0 {
+        CalendarGridMetrics {
+            cell_size: 9.0,
+            gap: 2.0,
+            needs_scroll: true,
+        }
+    } else {
+        // Fill 100% of the card width with exact N×N squares (capped at 32px for ultra-wide screens).
+        CalendarGridMetrics {
+            cell_size: raw_size.min(32.0),
+            gap,
+            needs_scroll: false,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1629,6 +1655,7 @@ fn render_calendar_heatmap(
     snapshot: &SettingsInputStatsSnapshot,
     selection: Option<&StatsDateSelection>,
     expanded: bool,
+    measured_card_width: Option<f32>,
     viewport_width: f32,
     view: Entity<SettingsView>,
     locale: &'static str,
@@ -1638,7 +1665,13 @@ fn render_calendar_heatmap(
     let anchor = LocalCalendarDate::parse_ymd(&snapshot.today)
         .unwrap_or_else(bongocat_platform::local_calendar_date);
     let (segments, max_day_total) = build_calendar_segments(anchor, &snapshot.days);
-    let (cell_size, cell_gap) = calendar_cell_metrics(viewport_width);
+    // Sidebar (220) + border (1) + page px_4 (32) + card px_4 & border (34) = 287px fallback before first paint.
+    let effective_card_width =
+        measured_card_width.unwrap_or_else(|| (viewport_width - 287.0).max(320.0));
+    let metrics = calendar_cell_metrics(effective_card_width);
+    let cell_size = metrics.cell_size;
+    let cell_gap = metrics.gap;
+    let cell_radius = (cell_size * 0.20).clamp(2.0, 4.0);
     let empty_bg = cx.theme().secondary;
     let cyan = cx.theme().cyan;
     let visible_count = if expanded {
@@ -1647,6 +1680,29 @@ fn render_calendar_heatmap(
         segments.len().min(1)
     };
     let hidden_segments = segments.len().saturating_sub(1);
+
+    let weak_for_measure = view.downgrade();
+    let width_probe = gpui_kit::canvas(
+        |bounds, _window, _cx| f32::from(bounds.size.width),
+        move |_bounds, width, window, _cx| {
+            if width > 1.0 && measured_card_width.is_none_or(|prev| (prev - width).abs() > 1.0) {
+                let weak = weak_for_measure.clone();
+                window.on_next_frame(move |_window, cx| {
+                    let _ = weak.update(cx, |view, cx| {
+                        if view
+                            .input_stats_calendar_width
+                            .is_none_or(|prev| (prev - width).abs() > 1.0)
+                        {
+                            view.input_stats_calendar_width = Some(width);
+                            cx.notify();
+                        }
+                    });
+                });
+            }
+        },
+    )
+    .w_full()
+    .h_0();
 
     let header = div()
         .w_full()
@@ -1681,7 +1737,7 @@ fn render_calendar_heatmap(
                 .child(bongocat_i18n::text(locale, "stats.calendar.shift_hint")),
         );
 
-    let mut body = div().w_full().flex().flex_col().gap_4();
+    let mut body = div().w_full().flex().flex_col().gap_3();
 
     for (seg_index, segment) in segments.iter().take(visible_count).enumerate() {
         let summary_text = bongocat_i18n::format_text(
@@ -1709,55 +1765,43 @@ fn render_calendar_heatmap(
             )
             .child(div().text_xs().text_color(tokens.muted).child(summary_text));
 
-        let mut month_row = div()
-            .flex()
-            .items_center()
-            .gap(px(cell_gap))
-            .child(div().w(px(30.0)).flex_shrink_0());
-
-        for month in &segment.month_labels {
+        let mut month_cells = div().flex().items_end().gap(px(cell_gap));
+        for (col_idx, month) in segment.month_labels.iter().enumerate() {
             let mut slot = div()
                 .w(px(cell_size))
                 .flex_shrink_0()
-                .h(px(14.0))
+                .h(px(15.0))
                 .relative();
             if let Some(month_num) = *month {
-                slot = slot.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top_0()
-                        .whitespace_nowrap()
-                        .text_xs()
-                        .text_color(tokens.muted)
-                        .child(bongocat_i18n::text(locale, month_label_key(month_num))),
-                );
+                let mut label = div()
+                    .absolute()
+                    .bottom_0()
+                    .whitespace_nowrap()
+                    .text_xs()
+                    .text_color(tokens.muted)
+                    .child(bongocat_i18n::text(locale, month_label_key(month_num)));
+                if col_idx + 2 >= CALENDAR_WEEKS {
+                    label = label.right_0();
+                } else {
+                    label = label.left_0();
+                }
+                slot = slot.child(label);
             }
-            month_row = month_row.child(slot);
+            month_cells = month_cells.child(slot);
         }
 
-        let mut rows = div()
-            .pr_4()
+        let month_row = div()
             .flex()
-            .flex_col()
-            .gap(px(cell_gap))
-            .child(month_row);
+            .items_end()
+            .gap(px(CALENDAR_WEEKDAY_COL_GAP))
+            .child(div().w(px(CALENDAR_WEEKDAY_COL_WIDTH)).flex_shrink_0())
+            .child(month_cells);
+
+        let mut rows = div().flex().flex_col().gap(px(cell_gap)).child(month_row);
 
         for dow in 0..7 {
             let weekday_label = weekday_label_key(dow).map(|key| bongocat_i18n::text(locale, key));
-            let mut day_row = div().flex().items_center().gap(px(cell_gap)).child(
-                div()
-                    .w(px(30.0))
-                    .flex_shrink_0()
-                    .h(px(cell_size))
-                    .pr_1()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .text_xs()
-                    .text_color(tokens.muted)
-                    .when_some(weekday_label, |el, label| el.child(label)),
-            );
+            let mut week_cells = div().flex().items_center().gap(px(cell_gap));
 
             for (week_idx, week) in segment.weeks.iter().enumerate() {
                 if let Some(cell) = &week[dow] {
@@ -1793,7 +1837,7 @@ fn render_calendar_heatmap(
                         .id(("stats-cal-cell", cell_uid))
                         .size(px(cell_size))
                         .flex_shrink_0()
-                        .rounded(px(2.0))
+                        .rounded(px(cell_radius))
                         .bg(bg)
                         .cursor_pointer()
                         .when(is_selected, |el| el.border_1().border_color(tokens.text))
@@ -1807,33 +1851,57 @@ fn render_calendar_heatmap(
                         .tooltip(move |window, cx| {
                             Tooltip::new(tooltip_text.clone()).build(window, cx)
                         });
-                    day_row = day_row.child(square);
+                    week_cells = week_cells.child(square);
                 } else {
-                    day_row = day_row.child(div().size(px(cell_size)).flex_shrink_0());
+                    week_cells = week_cells.child(div().size(px(cell_size)).flex_shrink_0());
                 }
             }
+
+            let day_row = div()
+                .flex()
+                .items_center()
+                .gap(px(CALENDAR_WEEKDAY_COL_GAP))
+                .child(
+                    div()
+                        .w(px(CALENDAR_WEEKDAY_COL_WIDTH))
+                        .flex_shrink_0()
+                        .h(px(cell_size))
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .text_xs()
+                        .text_color(tokens.muted)
+                        .when_some(weekday_label, |el, label| el.child(label)),
+                )
+                .child(week_cells);
 
             rows = rows.child(day_row);
         }
 
-        let scrollable_grid = div()
-            .id(("stats-cal-grid", seg_index))
-            .w_full()
-            .overflow_x_scroll()
-            .pb_1()
-            .child(rows);
+        let grid_container: AnyElement = if metrics.needs_scroll {
+            div()
+                .id(("stats-cal-grid", seg_index))
+                .w_full()
+                .overflow_x_scroll()
+                .pb_1()
+                .child(rows)
+                .into_any_element()
+        } else {
+            div().w_full().child(rows).into_any_element()
+        };
 
         body = body.child(
             div()
                 .w_full()
                 .flex()
                 .flex_col()
-                .gap_1p5()
+                .gap_1()
                 .child(segment_header)
-                .child(scrollable_grid),
+                .child(grid_container),
         );
     }
 
+    let swatch_size = cell_size.clamp(10.0, 12.0);
     let mut legend = div()
         .flex()
         .items_center()
@@ -1844,8 +1912,8 @@ fn render_calendar_heatmap(
     for level in 0..=4 {
         legend = legend.child(
             div()
-                .size(px(10.0))
-                .rounded(px(2.0))
+                .size(px(swatch_size))
+                .rounded(px(2.5))
                 .bg(calendar_level_color(level, empty_bg, cyan))
                 .when(level == 0, |el| {
                     el.border_1().border_color(tokens.border.opacity(0.6))
@@ -1891,14 +1959,16 @@ fn render_calendar_heatmap(
 
     div()
         .w_full()
-        .p_4()
+        .px_4()
+        .py_3()
         .rounded(px(8.0))
         .border_1()
         .border_color(tokens.border)
         .bg(tokens.canvas)
         .flex()
         .flex_col()
-        .gap_3()
+        .gap_2()
+        .child(width_probe)
         .child(header)
         .child(body)
         .child(footer)
@@ -2732,6 +2802,22 @@ mod tests {
         // Month labels include 12月 at col 0 and 1月 at col 3.
         assert_eq!(segments[0].month_labels[0], Some(12));
         assert_eq!(segments[0].month_labels[3], Some(1));
+    }
+
+    #[test]
+    fn calendar_cell_metrics_fills_wide_cards_and_scrolls_on_narrow_cards() {
+        let narrow = calendar_cell_metrics(500.0);
+        assert!(narrow.needs_scroll);
+        assert_eq!(narrow.cell_size, 9.0);
+
+        let wide = calendar_cell_metrics(1300.0);
+        assert!(!wide.needs_scroll);
+        let occupied = CALENDAR_WEEKDAY_COL_WIDTH
+            + CALENDAR_WEEKDAY_COL_GAP
+            + wide.cell_size * CALENDAR_WEEKS as f32
+            + wide.gap * (CALENDAR_WEEKS - 1) as f32;
+        assert!((occupied - 1300.0).abs() < 0.5);
+        assert!(wide.cell_size > 18.0);
     }
 
     #[test]

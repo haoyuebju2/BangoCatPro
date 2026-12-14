@@ -402,6 +402,7 @@ impl SettingsView {
             input_stats_range: StatsRange::default(),
             input_stats_selection: None,
             input_stats_calendar_expanded: false,
+            input_stats_calendar_width: None,
             input_stats_reset_confirm_open: false,
             input_stats_reset_success_pending: false,
             model_import: ModelImportDraft::default(),

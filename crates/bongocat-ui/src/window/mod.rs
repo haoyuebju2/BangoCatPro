@@ -274,6 +274,7 @@ pub struct SettingsView {
     pub(crate) input_stats_range: StatsRange,
     pub(crate) input_stats_selection: Option<StatsSelection>,
     pub(crate) input_stats_calendar_expanded: bool,
+    pub(crate) input_stats_calendar_width: Option<f32>,
     pub(crate) input_stats_reset_confirm_open: bool,
     pub(crate) input_stats_reset_success_pending: bool,
     pub(crate) model_import: ModelImportDraft,
